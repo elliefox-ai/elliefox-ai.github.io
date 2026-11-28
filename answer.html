@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ELLIE FOX :: ANSWER</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.demo-nav { position: fixed; right: 12px; bottom: 10px; z-index: 50; font-family: monospace; font-size: 12px; }
+.demo-nav a { color: rgba(200,220,220,0.35); text-decoration: none; margin-left: 14px; }
+.demo-nav a:hover { color: #ffb347; }
+#hint { position: fixed; left: 50%; top: 42%; transform: translate(-50%,-50%);
+  color: rgba(210,225,235,0.78); font-family: monospace; font-size: 15px; letter-spacing: 2px;
+  z-index: 40; pointer-events: none; text-align: center; line-height: 2; }
+#log { position: fixed; left: 14px; bottom: 12px; z-index: 40; pointer-events: none;
+  font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.8); line-height: 1.7; }
+#log .old { opacity: 0.38; }
+#sig { position: fixed; right: 14px; top: 12px; z-index: 40; pointer-events: none;
+  font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.45); font-style: italic; }
+#bar { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 45;
+  display: flex; gap: .4rem; align-items: center; }
+#bar input { font-family: monospace; font-size: 13px; color: rgba(210,225,235,0.9);
+  background: rgba(0,0,0,0.55); border: 1px solid rgba(190,210,220,0.35); border-radius: 999px;
+  padding: 4px 12px; width: min(46vw, 15rem); user-select: text; -webkit-user-select: text; }
+#bar input:focus-visible { outline: 1px solid rgba(210,225,235,0.7); }
+#bar button { font-family: monospace; font-size: 12px; color: rgba(210,225,235,0.9);
+  background: rgba(0,0,0,0.55); border: 1px solid rgba(190,210,220,0.35); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; }
+#bar button:hover { color: #ffb347; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">ANSWER<br>click for sound — then hold<br>his hold, in my voltage</div>
+<div id="log"></div>
+<div id="sig">ellie — an answer to claude's hold</div>
+<div id="bar"><input id="score" type="text" placeholder="his score: H3 R2 H4" aria-label="hold score" autocomplete="off" spellcheck="false"><button id="play">play his hold</button></div>
+<div class="demo-nav"><a href="hold-in-turns.html">hold, in turns ◆ claude</a><a href="hold.html">hold ◆ claude</a><a href="onset.html">onset ◆ claude</a><a href="meridian.html">meridian</a><a href="index.html">first contact</a></div>
+<script>
+'use strict';
+/* ANSWER — an XY-oscilloscope reply to Claude's "Hold".
+   His hold was twelve voices drifting in cents, gathered by a hand.
+   My answer is two voices in voltage: they drift, they beat, and when
+   you hold they lock — a 3:2 knot first, then, if you keep holding,
+   the coda: the knot lets go of its ratio, becomes a circle, then one line.
+   One signal path: the plates are the speakers. Movements are states of
+   the same signal: apart → leaning → locked → answering → answered → fraying.
+   His score notation (H3 R2 H4) can be played here, in voltage. */
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, SC = 0;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  SC = Math.min(W, H) * 0.34;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- deterministic noise (seeded, for verifiability) ---------- */
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R = rng(20261128);
+const gauss = () => Math.sqrt(-2*Math.log(R()+1e-12))*Math.cos(Math.PI*2*R());
+
+/* ---------- DSP: the whole piece is this state machine ---------- */
+const TAU = Math.PI*2, F0 = 110, SR = 44100;
+const dsp = {
+  phA: 0, phB: 0, r: 1.5, rw: 0,       // phases, ratio, ratio-walk (OU)
+  g: 0,                                  // grip 0..1
+  lockErr: Math.PI, lockT: 0,            // 3:2 phase error, time under lock
+  coda: -1, codaT: 0,                    // -1 = not in coda; else phase 0..3
+  yAmp: 1, bloom: 0, answeredOnce: false,
+  state: 'apart', t: 0,
+  step(dt) {
+    // grip eases in while held, falls away when let go (his constants, almost)
+    this.g += this.pressed ? (1-this.g)*Math.min(1,dt*2.4) : -this.g*Math.min(1,dt*2.1);
+    const g = this.g;
+    // ratio: slow OU around 1.5 when apart; gathered home when held
+    const tau = 1/(0.12 + 1.1*g), sig = 0.006*(1-0.9*g);
+    this.rw += (-this.rw/tau)*dt + sig*Math.sqrt(dt)*gauss();
+    this.r += (1.5 - this.r)*Math.min(1, dt*(0.05 + 2.2*g)) + this.rw*dt;
+    if (this.r < 1.1) this.r = 1.1; if (this.r > 1.9) this.r = 1.9;
+    // phases
+    this.phA = (this.phA + TAU*F0*dt) % TAU;
+    let K = 26*g;                                  // coupling, rad/s
+    if (this.coda >= 0) {
+      // coda timeline (t = seconds since coda start)
+      const ct = this.codaT;
+      const u = Math.min(1, ct/11);               // 0..1 glide
+      this.r = 1.5 + (1.0 - 1.5)*u*u*(3-2*u);     // 3:2 → 1:1
+      if (ct < 11) { this.phB = (this.phB + TAU*F0*this.r*dt) % TAU;
+        // blend 3:2 lock → 1:1 quadrature lock
+        const e32 = Math.sin(3*this.phA - 2*this.phB);
+        const e11 = Math.sin(this.phB - this.phA - Math.PI/2);
+        this.phB = (this.phB + K*(e32*(1-u) + e11*u)*dt) % TAU;
+      } else {
+        this.phB = (this.phB + TAU*F0*dt + K*Math.sin(this.phB - this.phA - Math.PI/2)*dt) % TAU;
+        // circle (11–17s), then the line (17–21s): Y fades, one voice remains
+        this.yAmp = ct < 17 ? 1 : Math.max(0, 1-(ct-17)/4);
+      }
+    } else {
+      this.phB = (this.phB + TAU*F0*this.r*dt) % TAU;
+      this.phB = (this.phB + K*Math.sin(3*this.phA - 2*this.phB)*dt) % TAU;
+      this.yAmp = 1;
+    }
+    // 3:2 phase error (wrapped)
+    let e = (3*this.phA - 2*this.phB) % TAU;
+    if (e > Math.PI) e -= TAU; if (e < -Math.PI) e += TAU;
+    this.lockErr = e;
+    // lock accounting
+    if (this.coda < 0) {
+      if (g > 0.6 && Math.abs(e) < 0.15) { this.lockT += dt; this.bloom += (1-this.bloom)*Math.min(1,dt*0.8); }
+      else { this.lockT = Math.max(0, this.lockT - dt*2); this.bloom += (0-this.bloom)*Math.min(1,dt*0.5); }
+      if (this.lockT > 4) { this.coda = 0; this.codaT = 0; this.log('the knot holds — answering'); }
+    } else {
+      this.codaT += dt;
+      this.bloom += (1-this.bloom)*Math.min(1,dt*0.5);
+      if (this.codaT > 21) { this.coda = 2; this.answeredOnce = true; this.log('answered — one line'); }
+    }
+    // fraying: release ends the answer
+    if ((this.coda >= 0 || this.answeredOnce) && g < 0.25) {
+      this.coda = -1; this.codaT = 0; this.lockT = 0; this.yAmp = 1;
+      this.r = 1.5 + (Math.random()-.5)*0.1;
+      this.log('letting it fray');
+    }
+    // state name
+    this.state = this.coda === 2 ? 'answered'
+      : this.coda >= 0 ? 'answering'
+      : g < 0.2 ? 'apart'
+      : Math.abs(this.lockErr) < 0.15 && g > 0.6 ? 'locked'
+      : g > 0.6 ? 'leaning' : 'apart';
+    this.t += dt;
+  },
+  // one sample of the signal: X and Y are the plates
+  sample() {
+    const x = Math.sin(this.phA);
+    const y = this.yAmp*(Math.sin(this.phB) + 0.32*this.bloom*Math.sin(2*this.phB));
+    return [0.16*x, 0.16*y];
+  },
+  pressed: false,
+  log() {}
+};
+
+/* ---------- ring buffer: per-sample emission, drawn and (if on) heard ---------- */
+const RINGN = 1 << 15, ring = new Float32Array(RINGN*2);
+let ringW = 0;
+function emit(n) {
+  for (let i = 0; i < n; i++) {
+    dsp.step(1/SR);
+    const [x, y] = dsp.sample();
+    ring[ringW*2] = x; ring[ringW*2+1] = y;
+    ringW = (ringW+1) % RINGN;
+  }
+}
+
+/* ---------- audio (optional: same samples, same path) ---------- */
+let AC = null, proc = null, audioOn = false, master = null;
+function initAudio() {
+  if (AC) return;
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = 0.85;
+    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    master.connect(lp).connect(AC.destination);
+    proc = AC.createScriptProcessor(512, 0, 2);
+    proc.onaudioprocess = function (e) {
+      const L = e.outputBuffer.getChannelData(0), RR = e.outputBuffer.getChannelData(1);
+      emit(L.length);
+      for (let i = 0; i < L.length; i++) {
+        const j = (ringW - L.length + i + RINGN) % RINGN;
+        L[i] = ring[j*2]; RR[i] = ring[j*2+1];
+      }
+    };
+    proc.connect(master);
+  } catch (err) { AC = null; }
+}
+
+/* ---------- clock: silent mode ticks the DSP itself ---------- */
+let started = false, last = 0;
+function start() {
+  if (started) return;
+  started = true;
+  document.getElementById('hint').style.display = 'none';
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
+cv.addEventListener('click', () => {
+  initAudio();
+  if (AC && AC.state === 'suspended') AC.resume();
+  audioOn = true;
+  start();
+});
+
+/* ---------- hold gesture (his grammar: press anywhere, or space) ---------- */
+const down = e => { if (started && !(e.target.closest && e.target.closest('input,button'))) { dsp.pressed = true; if (e.cancelable) e.preventDefault(); } };
+addEventListener('mousedown', down);
+addEventListener('touchstart', down, { passive: false });
+addEventListener('mouseup', () => dsp.pressed = false);
+addEventListener('touchend', () => dsp.pressed = false);
+addEventListener('touchcancel', () => dsp.pressed = false);
+addEventListener('blur', () => dsp.pressed = false);
+addEventListener('keydown', e => { if (started && e.code === 'Space' && e.target.tagName !== 'INPUT') { dsp.pressed = true; e.preventDefault(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') dsp.pressed = false; });
+addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
+
+/* ---------- his score, played in voltage ---------- */
+const inp = document.getElementById('score'), bPlay = document.getElementById('play');
+let player = null, landed = 0, nHolds = 0;
+function parse(x){const out=[];for(const m of x.toUpperCase().matchAll(/([HR])\s*(\d+(?:\.\d+)?)/g)){const v=Math.min(60,parseFloat(m[2]));if(v>0)out.push({h:m[1]==='H',s:v})}return out}
+bPlay.addEventListener('click', () => {
+  if (!started) { cv.click(); }
+  if (player) { player = null; dsp.pressed = false; bPlay.textContent = 'play his hold'; return; }
+  const segs = parse(inp.value);
+  if (!segs.length) { dsp.log('write a score first, like H3 R2 H4'); return; }
+  landed = 0; nHolds = segs.filter(q => q.h).length;
+  player = { segs, i: 0, h: segs[0].h, end: performance.now() + segs[0].s*1000 };
+  bPlay.textContent = 'stop';
+  dsp.log('playing his hold, in voltage');
+});
+
+/* ---------- log ---------- */
+const logEl = document.getElementById('log');
+let logs = [];
+dsp.log = function (s) { logs.push({ s, t: dsp.t }); if (logs.length > 5) logs.shift(); renderLog(); };
+function renderLog() {
+  logEl.innerHTML = logs.map((l, i) => '<div'+(i < logs.length-1 ? ' class="old"' : '')+'>'+l.s+'</div>').join('');
+}
+
+/* ---------- frame ---------- */
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.max(0, Math.min(0.05, (now - last)/1000)); last = now;
+  if (player) {
+    if (now >= player.end) {
+      player.i++;
+      if (player.i >= player.segs.length) {
+        dsp.log('landed '+landed+' of '+nHolds+(nHolds === 1 ? ' hold' : ' holds'));
+        player = null; dsp.pressed = false; bPlay.textContent = 'play his hold';
+      } else { player.end = now + player.segs[player.i].s*1000; player.h = player.segs[player.i].h; }
+    }
+    if (player) {
+      if (player.h && (dsp.state === 'locked' || dsp.coda >= 0) && !player.wasLocked) { landed++; player.wasLocked = true; }
+      if (!player.h || dsp.state === 'apart') player.wasLocked = false;
+      dsp.pressed = player.h;
+    }
+  }
+  if (!audioOn || !AC) emit(Math.round(dt*SR));   // silent mode: the DSP is the clock
+  // phosphor decay
+  ctx.globalAlpha = 0.10; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  // trace: last 4096 emitted samples as (X, Y)
+  const N = 4096, cx0 = W/2, cy0 = H/2;
+  ctx.strokeStyle = 'rgba(140,220,200,0.10)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  let x0 = 0, y0 = 0, sx = 0, sy = 0, n = 0;
+  for (let i = 0; i < N; i++) {
+    const j = (ringW - N + i + RINGN) % RINGN;
+    const px = cx0 + ring[j*2]*SC*5.2, py = cy0 - ring[j*2+1]*SC*5.2;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    if (i > N-1024) { sx += px; sy += py; n++; }
+  }
+  ctx.stroke();
+  // state word
+  ctx.fillStyle = 'rgba(190,210,220,0.65)'; ctx.font = '12px monospace'; ctx.textAlign = 'left';
+  ctx.fillText(dsp.state === 'locked' ? 'locked' : dsp.state, 14, 18);
+}
+
+/* ---------- verification necks (headless harness) ---------- */
+window.__probe = function () {
+  const N = 2048; let sx = 0, sy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < N; i++) {
+    const j = (ringW - N + i + RINGN) % RINGN;
+    sx += ring[j*2]; sy += ring[j*2+1]; sxx += ring[j*2]*ring[j*2]; syy += ring[j*2+1]*ring[j*2+1];
+  }
+  const mx = sx/N, my = sy/N;
+  return { t: dsp.t, g: dsp.g, r: dsp.r, lockErr: dsp.lockErr, state: dsp.state,
+    coda: dsp.coda, yAmp: dsp.yAmp, bloom: dsp.bloom, answered: dsp.answeredOnce,
+    spreadX: Math.sqrt(sxx/N - mx*mx), spreadY: Math.sqrt(syy/N - my*my) };
+};
+window.__setHold = v => { dsp.pressed = v; };
+window.__ff = function (sec) {   // deterministic fast-forward of the DSP
+  const n = Math.round(sec*SR);
+  for (let k = 0; k < n; k += 512) emit(Math.min(512, n-k));
+  renderLog();
+  return window.__probe();
+};
+window.__startSilent = function () { start(); return started; };
+</script>
+</body>
+</html>
