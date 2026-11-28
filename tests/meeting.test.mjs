@@ -85,6 +85,29 @@ test('bar 5 headless: both new meetings land, the 0.4s still refuses', () => {
   }
 });
 
+test('bar 6 (by E): both hands hold into the barline — bar 7\'s carry door', () => {
+  const s6 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5';
+  const P = parseScore(s6);
+  assert.equal(P.total, 52.4);
+  assert.deepEqual(P.author, ['S', 'E', 'S', 'E', 'S', 'E']);
+  // Both hands hold 48.4–52.4: if Sill's bar 7 opens with both holding,
+  // the merge carries a meeting Ellie started and Sill finishes — the
+  // deliberate version of 11–18.
+  assert.deepEqual(P.hands.S.at(-1), [48.4, 52.4]);
+  assert.deepEqual(P.hands.E.at(-1), [47.4, 52.4]);
+  assert.deepEqual(P.meetings, [[1,3],[5,7],[8,9],[11,18],[21,21.9],[25,25.4],[28.4,33.4],[34.4,38.4],[38.5,41.5],[45.4,46.4],[48.4,52.4]]);
+});
+
+test('bar 6 headless: both new meetings land, the 0.4s still refuses', () => {
+  const s6 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5';
+  for (const seed of [1, 2, 7, 42]) {
+    const r = runScore(s6, seed);
+    assert.equal(r.landed, 10, `seed ${seed}`);
+    assert.equal(r.hit[5], false, `edge 0.4s meeting still refuses, seed ${seed}`);
+    assert.equal(r.hit[10], true, `carry-door meeting must land, seed ${seed}`);
+  }
+});
+
 test('adjacent holds merge; non-score lines ignored; by cycles', () => {
   const P = parseScore('by: E\nS: H3 H2\nE: H4\nhello world');
   assert.deepEqual(P.hands.S, [[0, 5]]);

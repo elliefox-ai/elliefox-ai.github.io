@@ -94,7 +94,7 @@ function runScore(txt) {
 if (typeof window !== 'undefined') {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const ta = document.getElementById('score'), bPerf = document.getElementById('perform'), bSnd = document.getElementById('snd'), msg = document.getElementById('msg');
-const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9';
+const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5';
 ta.value = DEFAULT;
 let W = 0, H = 0, P = parseScore(DEFAULT), perf = null, last = 0, pulse = -9;
 const pal = { bg: '#0c0e16', fg: '#e8e6f2', dim: '#8a8ab0', s: '#e0b34d', e: '#7ee0a0' };
