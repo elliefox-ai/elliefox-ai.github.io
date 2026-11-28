@@ -61,6 +61,30 @@ test('bar 4 headless: the 0.4s edge meeting refuses to land, deterministic', () 
   }
 });
 
+test('bar 5 (by Sill): barline carry + 0.1s gap split, nine meetings', () => {
+  const s5 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9';
+  const P = parseScore(s5);
+  assert.equal(P.total, 42.4);
+  assert.deepEqual(P.author, ['S', 'E', 'S', 'E', 'S']);
+  // S's bar-4 hold merges across the barline: [28.4, 38.4] — begun in
+  // Ellie's bar, completed in Sill's. E holds alone 41.5–42.4 into the
+  // next barline: bar 6's door.
+  assert.deepEqual(P.hands.S, [[0,3],[4,7],[8,10],[11,18],[21,21.9],[25,27.4],[28.4,38.4],[38.5,41.5]]);
+  assert.deepEqual(P.hands.E, [[1,4],[5,9],[11,19],[21,21.9],[24,25.4],[27.4,33.4],[34.4,38.4],[38.5,42.4]]);
+  assert.deepEqual(P.meetings, [[1,3],[5,7],[8,9],[11,18],[21,21.9],[25,25.4],[28.4,33.4],[34.4,38.4],[38.5,41.5]]);
+});
+
+test('bar 5 headless: both new meetings land, the 0.4s still refuses', () => {
+  const s5 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9';
+  for (const seed of [1, 2, 7, 42]) {
+    const r = runScore(s5, seed);
+    assert.equal(r.landed, 8, `seed ${seed}`);
+    assert.equal(r.hit[5], false, `edge 0.4s meeting still refuses, seed ${seed}`);
+    assert.equal(r.hit[7], true, `bar-4 long meeting must land, seed ${seed}`);
+    assert.equal(r.hit[8], true, `bar-4 long meeting must land, seed ${seed}`);
+  }
+});
+
 test('adjacent holds merge; non-score lines ignored; by cycles', () => {
   const P = parseScore('by: E\nS: H3 H2\nE: H4\nhello world');
   assert.deepEqual(P.hands.S, [[0, 5]]);
