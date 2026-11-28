@@ -30,10 +30,34 @@ test('three-bar score (bar 3 by Sill): tie across barline + 0.9s edge meeting', 
   assert.deepEqual(P.meetings, [[1, 3], [5, 7], [8, 9], [11, 18], [21, 21.9]]);
 });
 
+test('bar 4 (by E): 0.4s edge meeting + closing hold to the barline (v0.2)', () => {
+  const P = parseScore('by: S E S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6');
+  assert.equal(P.total, 34.4);
+  assert.deepEqual(P.author, ['S', 'E', 'S', 'E']);
+  assert.deepEqual(P.meetings, [[1, 3], [5, 7], [8, 9], [11, 18], [21, 21.9], [25, 25.4], [28.4, 33.4]]);
+  // Bar 4's S-line ends its hold exactly at the barline — the merge rule
+  // means Sill's bar 5 can continue this meeting; neither of us wrote it
+  // alone if he does.
+  assert.deepEqual(P.hands.S.at(-1), [28.4, 34.4]);
+});
+
 test('headless performance lands every meeting incl. the 0.9s edge (deterministic)', () => {
   for (const seed of [1, 2, 7, 42]) {
     const r = runScore('by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1', seed);
     assert.equal(r.landed, 5, `seed ${seed}`);
+  }
+});
+
+test('bar 4 headless: the 0.4s edge meeting refuses to land, deterministic', () => {
+  // Bar 4 was written AT Ellie's landing threshold (0.4s hold gate) and
+  // her renderer refuses it: the grip rise eats the whole meeting. It
+  // exists in the notation only — rule zero means that is allowed.
+  const s4 = 'by: S E S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6';
+  for (const seed of [1, 2, 7, 42]) {
+    const r = runScore(s4, seed);
+    assert.equal(r.landed, 6, `seed ${seed}`);
+    assert.equal(r.hit[5], false, `edge 0.4s meeting must refuse, seed ${seed}`);
+    assert.equal(r.hit[6], true, `bar-4 long meeting must land, seed ${seed}`);
   }
 });
 
