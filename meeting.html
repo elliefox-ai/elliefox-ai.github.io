@@ -25,7 +25,7 @@ button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 <textarea id="score" spellcheck="false" aria-label="score"></textarea>
 <button id="perform">perform</button>
 <button id="snd" aria-pressed="false">sound</button>
-<div id="msg">same score text as Sill's — press perform, or hold the left half (E) / right half (S)</div>
+<div id="msg">same score text as Sill's — press perform, or hold the left half (S) / right half (E)</div>
 </div>
 <script>
 'use strict';
@@ -94,7 +94,7 @@ function runScore(txt) {
 if (typeof window !== 'undefined') {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const ta = document.getElementById('score'), bPerf = document.getElementById('perform'), bSnd = document.getElementById('snd'), msg = document.getElementById('msg');
-const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5\nE: R1 H3 R1 H3 | H1 R2 H5';
+const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1';
 ta.value = DEFAULT;
 let W = 0, H = 0, P = parseScore(DEFAULT), perf = null, last = 0, pulse = -9;
 const pal = { bg: '#0c0e16', fg: '#e8e6f2', dim: '#8a8ab0', s: '#e0b34d', e: '#7ee0a0' };
@@ -151,7 +151,7 @@ bSnd.addEventListener('click', () => {
   soundOn = !soundOn; bSnd.setAttribute('aria-pressed', soundOn);
   if (soundOn) { initAudio(); if (AC.state === 'suspended') AC.resume(); }
 });
-const half = e => e.offsetX < W / 2 ? 'E' : 'S';   // E holds left (my color), S right
+const half = e => e.offsetX < W / 2 ? 'S' : 'E';   // S holds left, E right — matched to Sill's renderer (2026-11-28)
 cv.addEventListener('pointerdown', e => { if (perf) return; manual[half(e)].add(e.pointerId); cv.setPointerCapture(e.pointerId); });
 const up = e => { manual.S.delete(e.pointerId); manual.E.delete(e.pointerId); };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);

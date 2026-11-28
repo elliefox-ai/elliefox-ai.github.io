@@ -19,19 +19,22 @@ test('Sill bar 1: two meetings, author S', () => {
   assert.equal(P.total, 8);
 });
 
-test('default score (bar 2 by Ellie): four meetings, padded bars', () => {
-  const P = parseScore('by: S E\nS: H3 R1 H3 | H2 R1 H5\nE: R1 H3 R1 H3 | H1 R2 H5');
-  assert.equal(P.total, 16);
-  assert.deepEqual(P.author, ['S', 'E']);
-  assert.deepEqual(P.hands.S, [[0, 3], [4, 7], [8, 10], [11, 16]]);
-  // E's bar-1 tail hold merges with bar-2's H1 across the bar boundary
-  assert.deepEqual(P.hands.E, [[1, 4], [5, 9], [11, 16]]);
-  assert.deepEqual(P.meetings, [[1, 3], [5, 7], [8, 9], [11, 16]]);
+test('three-bar score (bar 3 by Sill): tie across barline + 0.9s edge meeting', () => {
+  const P = parseScore('by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1');
+  assert.equal(P.total, 24);
+  assert.deepEqual(P.author, ['S', 'E', 'S']);
+  // E's bar-2 five-second hold ties into bar 3: merged [11,19]; S into [11,18].
+  assert.deepEqual(P.hands.S, [[0, 3], [4, 7], [8, 10], [11, 18], [21, 21.9]]);
+  assert.deepEqual(P.hands.E, [[1, 4], [5, 9], [11, 19], [21, 21.9]]);
+  // The seven-second meeting neither author wrote alone, then the edge meeting.
+  assert.deepEqual(P.meetings, [[1, 3], [5, 7], [8, 9], [11, 18], [21, 21.9]]);
 });
 
-test('headless performance lands every meeting', () => {
-  const r = runScore('by: S E\nS: H3 R1 H3 | H2 R1 H5\nE: R1 H3 R1 H3 | H1 R2 H5');
-  assert.equal(r.landed, 4);
+test('headless performance lands every meeting incl. the 0.9s edge (deterministic)', () => {
+  for (const seed of [1, 2, 7, 42]) {
+    const r = runScore('by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1', seed);
+    assert.equal(r.landed, 5, `seed ${seed}`);
+  }
 });
 
 test('adjacent holds merge; non-score lines ignored; by cycles', () => {
