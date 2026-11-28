@@ -121,12 +121,13 @@ const dsp = {
     } else {
       this.codaT += dt;
       this.bloom += (1-this.bloom)*Math.min(1,dt*0.5);
-      if (this.codaT > 21) { this.coda = 2; this.answeredOnce = true; this.log('answered — one line'); }
+      if (this.codaT > 21) { this.coda = 2; this.answeredOnce = true; if (this.coda !== 2) this.log('answered — one line'); }
     }
     // fraying: release ends the answer
     if ((this.coda >= 0 || this.answeredOnce) && g < 0.25) {
       this.coda = -1; this.codaT = 0; this.lockT = 0; this.yAmp = 1;
       this.r = 1.5 + (Math.random()-.5)*0.1;
+      this.answeredOnce = false;   // Sill's fix 2026-11-28: fray resets, voices wander again
       this.log('letting it fray');
     }
     // state name
