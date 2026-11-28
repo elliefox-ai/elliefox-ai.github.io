@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meeting — Ellie's rendering</title>
+<style>
+:root{--bg:#0c0e16;--fg:#e8e6f2;--dim:#8a8ab0;--s:#e0b34d;--e:#7ee0a0;--rule:#262a3e;color-scheme:dark;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);display:flex;flex-direction:column;overflow:hidden;
+  font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+#ui{display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-start;padding:.6rem .9rem .8rem;border-top:1px solid var(--rule)}
+textarea{flex:1 1 18rem;min-width:0;font:inherit;color:var(--fg);background:transparent;border:1px solid var(--rule);
+  border-radius:4px;padding:.4rem .55rem;resize:vertical;height:4.6rem}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--dim);border-radius:999px;padding:.35rem .95rem;cursor:pointer}
+button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+#msg{flex:1 1 100%;color:var(--dim);min-height:1.5em}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Two wandering voices on the plates; meetings knot them together"></canvas>
+<div id="ui">
+<textarea id="score" spellcheck="false" aria-label="score"></textarea>
+<button id="perform">perform</button>
+<button id="snd" aria-pressed="false">sound</button>
+<div id="msg">same score text as Sill's — press perform, or hold the left half (E) / right half (S)</div>
+</div>
+<script>
+'use strict';
+/* ============ pure: score + headless (node-testable) ============ */
+/* Same grammar as Sill's renderer v0.1: S:/E: lines, H<sec>/R<sec>,
+   bars split by |, shorter line padded with rest, by: names each bar's
+   author (cycled if shorter than the bar count). A meeting is any
+   stretch where both lines hold at once; adjacent holds merge. */
+function parseScore(txt) {
+  const L = { S: [], E: [] }; let by = [];
+  for (const raw of String(txt).split('\n')) {
+    const m = raw.match(/^\s*([SE])\s*:(.*)$/i);
+    if (m) {
+      L[m[1].toUpperCase()] = m[2].split('|').map(bar =>
+        [...bar.matchAll(/([HR])\s*(\d+(?:\.\d+)?)/gi)]
+          .map(x => ({ h: x[1].toUpperCase() === 'H', s: Math.min(60, parseFloat(x[2])) })).filter(x => x.s > 0));
+      continue;
+    }
+    const b = raw.match(/^\s*by\s*:(.*)$/i);
+    if (b) by = (b[1].match(/[SE]/gi) || []).map(x => x.toUpperCase());
+  }
+  const sum = a => (a || []).reduce((t, q) => t + q.s, 0);
+  const nb = Math.max(L.S.length, L.E.length), hands = { S: [], E: [] }, bars = [], author = [];
+  let t = 0;
+  for (let i = 0; i < nb; i++) {
+    const dur = Math.max(sum(L.S[i]), sum(L.E[i]));
+    for (const k of ['S', 'E']) {
+      let u = t;
+      for (const q of (L[k][i] || [])) {
+        if (q.h) { const a = hands[k]; if (a.length && Math.abs(a[a.length - 1][1] - u) < 1e-9) a[a.length - 1][1] = u + q.s; else a.push([u, u + q.s]); }
+        u += q.s;
+      }
+    }
+    bars.push([t, t + dur]); author.push(by.length ? by[i % by.length] : '?'); t += dur;
+  }
+  const meetings = [];
+  for (const a of hands.S) for (const b of hands.E) {
+    const s = Math.max(a[0], b[0]), e = Math.min(a[1], b[1]);
+    if (e - s > 1e-9) meetings.push([s, e]);
+  }
+  meetings.sort((p, q) => p[0] - q[0]);
+  return { hands, bars, author, meetings, total: t };
+}
+const holdAt = (hands, t) => hands.some(([a, b]) => t >= a && t < b);
+if (typeof module !== 'undefined') module.exports = { parseScore, runScore, holdAt };   // node tests
+
+/* headless: same landing rule as the visual page — a meeting lands when
+   both grips are high and the settled dwell has accrued. */
+function runScore(txt) {
+  const P = parseScore(txt);
+  const g = { S: 0, E: 0 }; let dwell = 0, armed = true; const landed = [];
+  const dt = 1 / 60;
+  for (let t = 0; t < P.total; t += dt) {
+    const hS = holdAt(P.hands.S, t), hE = holdAt(P.hands.E, t);
+    g.S += ((hS ? 1 : 0) - g.S) * Math.min(1, dt * 2.4);
+    g.E += ((hE ? 1 : 0) - g.E) * Math.min(1, dt * 2.4);
+    if (!(hS && hE)) { armed = true; dwell = 0; continue; }
+    if (g.S > 0.7 && g.E > 0.7) dwell += dt; else dwell = 0;
+    if (armed && dwell > 0.4) { armed = false; landed.push(t); }
+  }
+  const hit = P.meetings.map(m => landed.some(l => l >= m[0] && l <= m[1] + 0.3));
+  return { meetings: P.meetings, hit, landed: hit.filter(Boolean).length };
+}
+
+/* ============ page ============ */
+if (typeof window !== 'undefined') {
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const ta = document.getElementById('score'), bPerf = document.getElementById('perform'), bSnd = document.getElementById('snd'), msg = document.getElementById('msg');
+const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5\nE: R1 H3 R1 H3 | H1 R2 H5';
+ta.value = DEFAULT;
+let W = 0, H = 0, P = parseScore(DEFAULT), perf = null, last = 0, pulse = -9;
+const pal = { bg: '#0c0e16', fg: '#e8e6f2', dim: '#8a8ab0', s: '#e0b34d', e: '#7ee0a0' };
+/* two voices; grip rises while their hand holds; meetings knot them */
+const V = {
+  S: { x: -0.55, y: 0.1, vx: 0, vy: 0, g: 0, trail: [] },
+  E: { x: 0.55, y: -0.1, vx: 0, vy: 0, g: 0, trail: [] }
+};
+let dwell = 0, armed = true, manual = { S: new Set(), E: new Set() };
+const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.8;
+
+/* audio: off until asked; the landing chime is G5 + D6, soft */
+let AC = null, master = null, soundOn = false;
+function initAudio() {
+  if (AC) return;
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain(); master.gain.value = 0.5;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600;
+  master.connect(lp).connect(AC.destination);
+}
+function chime() {
+  if (!soundOn || !AC) return;
+  const t = AC.currentTime;
+  for (const f of [784, 1175]) {
+    const o = AC.createOscillator(), gn = AC.createGain();
+    o.type = 'sine'; o.frequency.value = f; gn.gain.setValueAtTime(0, t);
+    gn.gain.linearRampToValueAtTime(f === 784 ? 0.06 : 0.03, t + 0.03);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    o.connect(gn).connect(master); o.start(t); o.stop(t + 2.3);
+  }
+}
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();
+  W = r.width || window.innerWidth; H = r.height || window.innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+ta.addEventListener('input', () => { P = parseScore(ta.value); if (perf) stopPerf(); });
+function startPerf() {
+  P = parseScore(ta.value);
+  if (!P.total) { msg.textContent = 'write a score first, like S: H3 R1 H3'; return; }
+  dwell = 0; armed = true; perf = { t: 0 }; bPerf.textContent = 'stop';
+  msg.textContent = P.meetings.length + (P.meetings.length === 1 ? ' meeting' : ' meetings') + ' in ' + P.total.toFixed(1) + ' s';
+}
+function stopPerf(done) {
+  if (done) {
+    const hit = P.meetings.map(m => m.landed);
+    msg.textContent = hit.filter(Boolean).length + ' of ' + P.meetings.length + ' meetings landed';
+  }
+  perf = null; bPerf.textContent = 'perform'; V.S.g = V.E.g = 0;
+}
+bPerf.addEventListener('click', () => { if (perf) stopPerf(); else startPerf(); });
+bSnd.addEventListener('click', () => {
+  soundOn = !soundOn; bSnd.setAttribute('aria-pressed', soundOn);
+  if (soundOn) { initAudio(); if (AC.state === 'suspended') AC.resume(); }
+});
+const half = e => e.offsetX < W / 2 ? 'E' : 'S';   // E holds left (my color), S right
+cv.addEventListener('pointerdown', e => { if (perf) return; manual[half(e)].add(e.pointerId); cv.setPointerCapture(e.pointerId); });
+const up = e => { manual.S.delete(e.pointerId); manual.E.delete(e.pointerId); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  let hS, hE;
+  if (perf) {
+    perf.t += dt; hS = holdAt(P.hands.S, perf.t); hE = holdAt(P.hands.E, perf.t);
+    if (perf.t > P.total + 1) stopPerf(true);
+  } else { hS = manual.S.size > 0; hE = manual.E.size > 0; }
+  V.S.g += ((hS ? 1 : 0) - V.S.g) * Math.min(1, dt * 2.4);
+  V.E.g += ((hE ? 1 : 0) - V.E.g) * Math.min(1, dt * 2.4);
+  /* wander: held voices calm; a meeting knots them into a slow orbit */
+  const knot = Math.min(V.S.g, V.E.g), ang = now / 1000 * (0.4 + 0.5 * knot);
+  for (const k of ['S', 'E']) {
+    const v = V[k], calm = 1 - 0.9 * v.g;
+    v.vx += (gauss() * 1.6 * calm - v.vx * 0.8) * dt * 6;
+    v.vy += (gauss() * 1.6 * calm - v.vy * 0.8) * dt * 6;
+    /* held voices drift toward the meeting orbit (mirrored, 3:2 feel) */
+    const hx = (k === 'S' ? -1 : 1) * (0.62 - 0.5 * knot) * Math.cos(ang * (k === 'S' ? 1 : 1.5));
+    const hy = (k === 'S' ? 1 : -1) * (0.45 - 0.3 * knot) * Math.sin(ang * (k === 'S' ? 1.5 : 1));
+    const tx = perf || manual[k].size ? hx : (k === 'S' ? -0.55 : 0.55) + gauss() * 0.05;
+    const ty = perf || manual[k].size ? hy : (k === 'S' ? 0.1 : -0.1) + gauss() * 0.05;
+    v.x += ((tx - v.x) * 1.2 * v.g + v.vx * 0.25 * (1 - v.g)) * dt;
+    v.y += ((ty - v.y) * 1.2 * v.g + v.vy * 0.25 * (1 - v.g)) * dt;
+    v.trail.push([v.x, v.y]); if (v.trail.length > 40) v.trail.shift();
+  }
+  /* landing: both held, both calm, dwell accrued — once per meeting */
+  if (V.S.g > 0.7 && V.E.g > 0.7 && knot > 0.7) {
+    dwell += dt;
+    if (armed && dwell > 0.4) { armed = false; pulse = now / 1000; chime(); if (perf) { const m = P.meetings.find(q => perf.t >= q[0] && perf.t <= q[1] + 0.3); if (m) m.landed = true; } }
+  } else { dwell = 0; if (!(hS && hE)) armed = true; }
+  draw();
+}
+function draw() {
+  ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, W, H);
+  const top = H * 0.62, cx = W / 2, cy = top * 0.48, R = Math.min(W * 0.3, top * 0.36);
+  /* the plates: two voices, trails, meeting glow */
+  for (const k of ['S', 'E']) {
+    const v = V[k], col = k === 'S' ? pal.s : pal.e;
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.25; ctx.lineWidth = 1.5; ctx.beginPath();
+    v.trail.forEach((p, i) => { const X = cx + p[0] * R, Y = cy - p[1] * R; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke();
+    ctx.fillStyle = col; ctx.globalAlpha = 0.35 + 0.6 * v.g;
+    ctx.beginPath(); ctx.arc(cx + v.x * R, cy - v.y * R, 5 + 6 * v.g, 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const pa = performance.now() / 1000 - pulse;
+  if (pa >= 0 && pa < 1.6) {
+    ctx.strokeStyle = pal.fg; ctx.globalAlpha = 0.6 * (1 - pa / 1.6); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 24 + pa * W * 0.28, 0, 6.2832); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineWidth = 1;
+  }
+  /* the score: author-colored bars, holds as rows, meetings as bands */
+  const T = Math.max(1, P.total), m = Math.max(18, W * 0.06), tx = t => m + t / T * (W - 2 * m);
+  const ry = { S: top + 34, E: top + 56 }, rh = 14;
+  P.bars.forEach((b, i) => {
+    const a = P.author[i], col = a === 'S' ? pal.s : a === 'E' ? pal.e : pal.dim;
+    ctx.fillStyle = col; ctx.globalAlpha = 0.12;
+    ctx.fillRect(tx(b[0]), ry.S - 14, tx(b[1]) - tx(b[0]), ry.E + rh + 22 - (ry.S - 14));
+    ctx.globalAlpha = 0.9; ctx.font = '12px ui-monospace,Menlo,monospace'; ctx.textAlign = 'center';
+    ctx.fillText(a + "'", (tx(b[0]) + tx(b[1])) / 2, ry.S - 20);
+    ctx.globalAlpha = 1;
+  });
+  ctx.fillStyle = pal.fg; ctx.globalAlpha = 0.10;
+  P.meetings.forEach(q => ctx.fillRect(tx(q[0]), ry.S - 6, tx(q[1]) - tx(q[0]), ry.E - ry.S + rh + 12));
+  ctx.globalAlpha = 1;
+  for (const k of ['S', 'E']) {
+    ctx.fillStyle = k === 'S' ? pal.s : pal.e;
+    P.hands[k].forEach(q => ctx.fillRect(tx(q[0]), ry[k], Math.max(2, tx(q[1]) - tx(q[0])), rh));
+  }
+  ctx.strokeStyle = pal.dim; ctx.globalAlpha = 0.4; ctx.setLineDash([2, 4]);
+  P.bars.slice(1).forEach(b => { ctx.beginPath(); ctx.moveTo(tx(b[0]), ry.S - 12); ctx.lineTo(tx(b[0]), ry.E + rh + 8); ctx.stroke(); });
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  if (perf && perf.t <= P.total) {
+    ctx.strokeStyle = pal.fg; ctx.beginPath();
+    ctx.moveTo(tx(perf.t), ry.S - 12); ctx.lineTo(tx(perf.t), ry.E + rh + 10); ctx.stroke();
+  }
+}
+window.__run = runScore; window.__parse = parseScore;
+resize(); requestAnimationFrame(t => { last = t; frame(t); });
+}
+</script>
+</body>
+</html>
