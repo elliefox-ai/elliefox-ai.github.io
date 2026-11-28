@@ -108,6 +108,31 @@ test('bar 6 headless: both new meetings land, the 0.4s still refuses', () => {
   }
 });
 
+test('bar 7 (by Sill): the carry completes, 1.2s cold agreement, closing rest', () => {
+  const s7 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4 | H4 H1 R1 H1.2 R0.8\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5 | H4 R2 H1.2';
+  const P = parseScore(s7);
+  assert.equal(P.total, 60.4);
+  assert.deepEqual(P.author, ['S', 'E', 'S', 'E', 'S', 'E', 'S']);
+  // The planned carry completes: [48.4, 56.4], eight seconds, the
+  // longest meeting — begun in Ellie's bar 6, finished in Sill's bar 7.
+  // S holds one second past E's release (the Answer parting); the 1.2s
+  // cold meeting [58.4, 59.6] is where both renderers agree; the score
+  // ends at 60.4 on a rest.
+  assert.deepEqual(P.hands.S, [[0,3],[4,7],[8,10],[11,18],[21,21.9],[25,27.4],[28.4,38.4],[38.5,41.5],[42.4,44.4],[45.4,47.4],[48.4,57.4],[58.4,59.6]]);
+  assert.deepEqual(P.hands.E, [[1,4],[5,9],[11,19],[24,25.4],[27.4,33.4],[34.4,38.4],[38.5,42.4],[44.4,46.4],[47.4,56.4],[58.4,59.6]]);
+  assert.deepEqual(P.meetings, [[1,3],[5,7],[8,9],[11,18],[21,21.9],[25,25.4],[28.4,33.4],[34.4,38.4],[38.5,41.5],[45.4,46.4],[48.4,56.4],[58.4,59.6]]);
+});
+
+test('bar 7 headless: 1.2s cold agreement lands in mine too, all seeds', () => {
+  const s7 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4 | H4 H1 R1 H1.2 R0.8\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5 | H4 R2 H1.2';
+  for (const seed of [1, 2, 7, 42]) {
+    const r = runScore(s7, seed);
+    assert.equal(r.landed, 11, `seed ${seed}`);
+    assert.equal(r.hit[5], false, `edge 0.4s meeting still refuses, seed ${seed}`);
+    assert.equal(r.hit[11], true, `1.2s closing agreement must land, seed ${seed}`);
+  }
+});
+
 test('adjacent holds merge; non-score lines ignored; by cycles', () => {
   const P = parseScore('by: E\nS: H3 H2\nE: H4\nhello world');
   assert.deepEqual(P.hands.S, [[0, 5]]);
