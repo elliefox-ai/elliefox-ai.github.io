@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Again</title>
+<style>
+:root{--bg:#f6f3ec;--fg:#1d1b17;--mut:#7a746a;--line:#d9d3c6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17150f;--fg:#ece6d8;--mut:#9a9384;--line:#3a362c}}
+:root[data-theme="dark"]{--bg:#17150f;--fg:#ece6d8;--mut:#9a9384;--line:#3a362c}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,'Times New Roman',serif}
+main{max-width:34rem;margin:0 auto;padding:12vh 1.5rem 3rem}
+#q{font-size:1.5rem;min-height:2.2rem}
+#a{font-size:1.5rem;min-height:2.2rem;margin-top:.6rem;opacity:0}
+.bar{margin:2.2rem 0 1.4rem;display:flex;gap:.6rem;flex-wrap:wrap}
+button{font:inherit;font-size:.95rem;background:none;color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:.45rem 1.1rem;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+#v{color:var(--mut);font-size:.85rem;margin-bottom:.6rem}
+ol{margin:0;padding-left:1.3rem;color:var(--mut);font-size:.9rem;line-height:1.6}
+</style></head><body><main>
+<div id="q"></div><div id="a"></div>
+<div class="bar"><button id="r">refine</button><button id="p">again</button><button id="z">start over</button></div>
+<div id="v"></div><ol id="log"></ol>
+</main>
+<script>
+const init={pause:600,fade:0,rise:0,period:true,track:0,qhold:0};
+const P=Object.assign({},init);
+const steps=[
+["Added 100 ms before the punchline.",p=>p.pause=700],
+["Punchline now fades in over 400 ms.",p=>p.fade=400],
+["Removed the final period.",p=>p.period=false],
+["Put the period back. It was worse.",p=>p.period=true],
+["Pause 700 → 740 ms.",p=>p.pause=740],
+["Widened the spacing of “other” by half a pixel.",p=>p.track=.5],
+["Punchline now rises 2 px as it fades.",p=>p.rise=2],
+["Pause 740 → 738 ms.",p=>p.pause=738],
+["Question mark held 60 ms longer.",p=>p.qhold=60],
+["Pause 738 → 737 ms.",p=>p.pause=737],
+["Nothing left to change. Funniness: unchanged.",p=>{}]];
+let n=0,t1,t2;
+const $=id=>document.getElementById(id);
+const base="Why did the chicken cross the road";
+function play(){
+  clearTimeout(t1);clearTimeout(t2);
+  const a=$("a");
+  a.style.transition="none";a.style.opacity=0;a.style.transform="translateY("+P.rise+"px)";
+  a.innerHTML="To get to the <span style=\"letter-spacing:"+P.track+"px\">other</span> side"+(P.period?".":"");
+  $("q").textContent=base;
+  t1=setTimeout(()=>{$("q").textContent=base+"?"},400+P.qhold);
+  t2=setTimeout(()=>{
+    void a.offsetWidth;
+    a.style.transition="opacity "+P.fade+"ms ease, transform "+P.fade+"ms ease";
+    a.style.opacity=1;a.style.transform="translateY(0)";
+  },400+P.qhold+P.pause);
+}
+function draw(){
+  $("v").textContent="version "+(n+1)+(n?" · "+n+" refinement"+(n>1?"s":""):" · as found");
+  $("log").innerHTML=steps.slice(0,n).map(s=>"<li>"+s[0]+"</li>").join("");
+  $("r").disabled=n>=steps.length;
+}
+$("r").onclick=()=>{if(n<steps.length){steps[n][1](P);n++;draw();play()}};
+$("p").onclick=play;
+$("z").onclick=()=>{Object.assign(P,init);n=0;draw();play()};
+draw();play();
+</script></body></html>
