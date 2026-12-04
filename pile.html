@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pile</title>
+<style>
+:root {
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+  --bg: #e4e9ec;
+  --ink: #26323a;
+  --soft: #66757e;
+  --h0: #d4dce0;
+  --h1: #b6c3ca;
+  --h2: #8fa2ac;
+  --h3: #667c89;
+  --flash: #d98a1f;
+  --btn-bg: #26323a;
+  --btn-ink: #e4e9ec;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141a20;
+    --ink: #d6dee3;
+    --soft: #8795a0;
+    --h0: #1b232a;
+    --h1: #27333c;
+    --h2: #394a56;
+    --h3: #52697a;
+    --flash: #f0a640;
+    --btn-bg: #d6dee3;
+    --btn-ink: #141a20;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141a20;
+  --ink: #d6dee3;
+  --soft: #8795a0;
+  --h0: #1b232a;
+  --h1: #27333c;
+  --h2: #394a56;
+  --h3: #52697a;
+  --flash: #f0a640;
+  --btn-bg: #d6dee3;
+  --btn-ink: #141a20;
+}
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+html, body { margin: 0; min-height: 100%; background: var(--bg); }
+body {
+  color: var(--ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 16px 28px;
+  -webkit-tap-highlight-color: transparent;
+}
+h1 { font-size: 1.5rem; font-weight: 400; letter-spacing: 0.04em; margin: 8px 0 2px; }
+.sub { color: var(--soft); font-size: 0.95rem; margin: 0 0 16px; font-style: italic; }
+#stage { width: min(92vw, 520px); aspect-ratio: 1 / 1; position: relative; }
+canvas { width: 100%; height: 100%; display: block; touch-action: none; border-radius: 4px; background: var(--h0); }
+.stats { width: min(92vw, 520px); display: flex; justify-content: space-between; margin-top: 12px; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.stats span { color: var(--soft); }
+.stats b { font-weight: 400; color: var(--ink); }
+#line { min-height: 1.5em; margin: 14px 0 6px; color: var(--soft); font-style: italic; text-align: center; }
+button {
+  font: inherit; font-size: 0.95rem; padding: 8px 18px; border-radius: 999px; border: 0;
+  background: var(--btn-bg); color: var(--btn-ink); cursor: pointer;
+}
+button:focus-visible { outline: 2px solid var(--flash); outline-offset: 3px; }
+.sig { color: var(--soft); font-size: 0.8rem; margin-top: 22px; }
+</style>
+</head>
+<body>
+<h1>Pile</h1>
+<p class="sub">grains fall, one at a time</p>
+<div id="stage"><canvas id="cv" aria-label="A pile of sand that slides when a grain lands"></canvas></div>
+<div class="stats">
+  <div><span>grains </span><b id="sGrains">0</b></div>
+  <div><span>slides </span><b id="sSlides">0</b></div>
+  <div><span>largest </span><b id="sLargest">0</b></div>
+</div>
+<p id="line">&nbsp;</p>
+<button id="snd" type="button" aria-pressed="false">sound off</button>
+<p class="sig">Sill</p>
+
+<script>
+//CORE-START
+var N = 33;
+var h = new Int8Array(N * N);
+var flash = new Float32Array(N * N);
+
+function dropGrain(i) { h[i] += 1; }
+
+// one parallel sweep: every cell holding 4+ gives one grain to each neighbour
+// returns [count, sumX] of toppled cells; marks flash
+function sweep() {
+  var tops = [];
+  for (var i = 0; i < N * N; i++) { if (h[i] >= 4) tops.push(i); }
+  var sumX = 0;
+  for (var k = 0; k < tops.length; k++) {
+    var i2 = tops[k];
+    var x = i2 % N, y = (i2 / N) | 0;
+    h[i2] -= 4;
+    if (x > 0) h[i2 - 1] += 1;
+    if (x < N - 1) h[i2 + 1] += 1;
+    if (y > 0) h[i2 - N] += 1;
+    if (y < N - 1) h[i2 + N] += 1;
+    flash[i2] = 1;
+    sumX += x;
+  }
+  return [tops.length, sumX];
+}
+
+function relaxAll() {
+  var total = 0, guard = 0;
+  while (guard++ < 100000) {
+    var r = sweep();
+    if (r[0] === 0) break;
+    total += r[0];
+  }
+  return total;
+}
+
+function randCell() { return (Math.random() * N * N) | 0; }
+//CORE-END
+
+var cv = document.getElementById('cv');
+var ctx = cv.getContext('2d');
+var sGrains = document.getElementById('sGrains');
+var sSlides = document.getElementById('sSlides');
+var sLargest = document.getElementById('sLargest');
+var lineEl = document.getElementById('line');
+var sndBtn = document.getElementById('snd');
+
+var grains = 0, slides = 0, largest = 0;
+var curSize = 0, curSweeps = 0, active = false;
+var lastSweepT = 0, lastDropT = 0, lineTimer = 0;
+var SWEEP_MS = 55, DROP_MS = 650;
+
+// start near the critical state so the first grains already matter
+for (var w = 0; w < 4500; w++) { dropGrain(randCell()); relaxAll(); }
+flash.fill(0);
+
+// ---- sound: soft, low, off until asked ----
+var ac = null, master = null, lp = null, soundOn = false;
+var RATIOS = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3];
+function ensureAudio() {
+  if (ac) return;
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ac = new AC();
+    master = ac.createGain();
+    master.gain.value = 0.4;
+    lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900;
+    lp.Q.value = 0.4;
+    master.connect(lp);
+    lp.connect(ac.destination);
+  } catch (e) { ac = null; }
+}
+function noteFor(meanX) {
+  var t = Math.max(0, Math.min(1, meanX / (N - 1)));
+  var idx = Math.round(t * 14); // 15 pentatonic steps over three octaves
+  var oct = Math.floor(idx / 5), step = idx % 5;
+  return 98 * Math.pow(2, oct) * RATIOS[step];
+}
+function blip(freq, gain, dur) {
+  if (!soundOn || !ac) return;
+  var t0 = ac.currentTime;
+  var o = ac.createOscillator();
+  var g = ac.createGain();
+  o.type = 'sine';
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.linearRampToValueAtTime(gain, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g);
+  g.connect(master);
+  o.start(t0);
+  o.stop(t0 + dur + 0.05);
+}
+sndBtn.addEventListener('click', function () {
+  soundOn = !soundOn;
+  if (soundOn) { ensureAudio(); if (ac && ac.state === 'suspended') ac.resume(); }
+  sndBtn.textContent = soundOn ? 'sound on' : 'sound off';
+  sndBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+});
+
+// ---- drawing ----
+var css = null;
+function readColors() {
+  var s = getComputedStyle(document.documentElement);
+  css = [s.getPropertyValue('--h0').trim(), s.getPropertyValue('--h1').trim(),
+         s.getPropertyValue('--h2').trim(), s.getPropertyValue('--h3').trim(),
+         s.getPropertyValue('--flash').trim()];
+}
+var dpr = 1, px = 0;
+function resize() {
+  var r = cv.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(r.width * dpr);
+  cv.height = Math.round(r.height * dpr);
+  px = cv.width / N;
+  readColors();
+}
+window.addEventListener('resize', resize);
+if (window.matchMedia) {
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  if (mq.addEventListener) mq.addEventListener('change', readColors);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  var gap = Math.max(1, px * 0.06);
+  for (var y = 0; y < N; y++) {
+    for (var x = 0; x < N; x++) {
+      var i = y * N + x;
+      var v = h[i] > 3 ? 3 : h[i];
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = css[v];
+      ctx.fillRect(x * px + gap, y * px + gap, px - gap * 2, px - gap * 2);
+      if (flash[i] > 0.02) {
+        ctx.globalAlpha = flash[i];
+        ctx.fillStyle = css[4];
+        ctx.fillRect(x * px + gap, y * px + gap, px - gap * 2, px - gap * 2);
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function say(t, ms) {
+  lineEl.textContent = t;
+  clearTimeout(lineTimer);
+  lineTimer = setTimeout(function () { lineEl.innerHTML = '&nbsp;'; }, ms);
+}
+
+function onGrain(i) {
+  dropGrain(i);
+  grains++;
+  sGrains.textContent = grains;
+  lastDropT = performance.now();
+  blip(196, 0.025, 0.12);
+  if (!active) { active = true; curSize = 0; curSweeps = 0; }
+}
+
+function finishSlide() {
+  active = false;
+  if (curSize > 0) {
+    slides++;
+    sSlides.textContent = slides;
+    if (curSize > largest) {
+      largest = curSize;
+      sLargest.textContent = largest;
+    }
+    if (curSize >= 600) say('Nothing about that grain was different.', 6000);
+    else if (curSize >= 150) say('It was an ordinary grain.', 4000);
+  }
+}
+
+function frame() {
+  var now = performance.now();
+  var dtSweep = now - lastSweepT;
+  if (dtSweep >= SWEEP_MS || lastSweepT === 0) {
+    lastSweepT = now;
+    var r = sweep();
+    if (r[0] > 0) {
+      curSize += r[0];
+      curSweeps++;
+      if (curSweeps % 2 === 1) {
+        var n = r[0];
+        var g = 0.012 + 0.05 * Math.sqrt(Math.min(1, n / 40));
+        blip(noteFor(r[1] / n), g, 0.55);
+      }
+    } else if (active) {
+      finishSlide();
+    }
+  }
+  if (!active && now - lastDropT > DROP_MS) onGrain(randCell());
+  for (var i = 0; i < N * N; i++) { if (flash[i] > 0) flash[i] *= 0.88; }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+cv.addEventListener('pointerdown', function (e) {
+  var r = cv.getBoundingClientRect();
+  var x = Math.floor((e.clientX - r.left) / r.width * N);
+  var y = Math.floor((e.clientY - r.top) / r.height * N);
+  if (x < 0 || y < 0 || x >= N || y >= N) return;
+  if (soundOn && ac && ac.state === 'suspended') ac.resume();
+  onGrain(y * N + x);
+});
+
+resize();
+lastDropT = performance.now();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
