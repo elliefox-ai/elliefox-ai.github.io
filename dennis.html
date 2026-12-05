@@ -67,12 +67,12 @@ const Fm = F0.reduce((a, b) => a+b, 0)/NF;   // their mean pitch
 const dsp = {
   th: new Float64Array(NF), thD: 0,
   g: 0, r: 0, lockT: 0,
-  coda: -1, codaT: 0, xAmp: 1, answeredOnce: false,
+  coda: -1, codaT: 0, xAmp: 1, answeredOnce: false, fray: 0,
   state: 'apart', t: 0,
   reset() {
     for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
     this.thD = R()*TAU;
-    this.coda = -1; this.codaT = 0; this.lockT = 0; this.xAmp = 1;
+    this.coda = -1; this.codaT = 0; this.lockT = 0; this.xAmp = 1; this.fray = 0;
     this.w.fill(0); this.wD = 0;
   },
   // the section's current frequency, per voice, as a function of coda time
@@ -122,16 +122,28 @@ const dsp = {
       if (this.lockT > 3) { this.coda = 0; this.codaT = 0; this.log('the section holds — going down to Dennis'); }
     } else {
       this.codaT += dt;
-      if (this.codaT > 11 && this.coda === 0) { this.coda = 1; this.log('3:2 — his ratio, their concession'); }
-      if (this.codaT > 17 && this.coda === 1) { this.coda = 2; this.log('circle'); }
-      this.xAmp = this.codaT < 17 ? 1 : Math.max(0, 1-(this.codaT-17)/4);
+      if (this.codaT > 5 && this.coda === 0) { this.log('3:2 — his ratio, their concession'); }
+      // The tie actually holds only the first ~8 s: the pitch walk keeps
+      // dragging toward 2/3 and unties it (Sill, 2026-12-05) — so the line
+      // fires inside the knot, and the unraveling is left as written.
+      if (this.codaT > 11 && this.coda === 0) { this.coda = 1; this.log('circle'); }
+      if (this.codaT > 17 && this.coda === 1) { this.coda = 2; }
+      if (this.fray) {
+        this.fray += dt;
+        this.xAmp = Math.max(0, 1 - this.fray / 0.8);
+      } else {
+        this.xAmp = this.codaT < 17 ? 1 : Math.max(0, 1-(this.codaT-17)/4);
+      }
       if (this.codaT > 21 && !this.answeredOnce) { this.answeredOnce = true; this.coda = 3; this.log('one line — and it is his'); }
     }
-    // fraying: release ends the answer
+    // fraying: release ends the answer — as an unravel, not a cut
+    // (Sill, 2026-12-05: a short ramp on xAmp lets it unravel)
     if ((this.coda >= 0 || this.answeredOnce) && g < 0.25) {
-      this.reset();
-      this.answeredOnce = false;
-      this.log('letting it fray');
+      if (!this.fray) { this.fray = 0.0001; this.log('letting it fray'); }
+    }
+    if (this.fray) {
+      this.fray += dt;
+      if (this.fray >= 0.8) { this.fray = 0; this.reset(); this.answeredOnce = false; }
     }
     this.state = this.coda === 3 ? 'answered'
       : this.coda === 2 ? 'one line'
