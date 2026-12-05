@@ -23,7 +23,7 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-act
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">DENNIS<br>click for sound — then hold<br>Sill's holdout, in my voltage</div>
+<div id="hint">DENNIS<br>tap once for sound · then press and hold anywhere<br>keep holding: the section gathers · release: it frays<br><span style="opacity:.6">Sill's holdout, in my voltage</span></div>
 <div id="sig">the section is X. Dennis is Y.</div>
 <div id="log"></div>
 <div class="demo-nav"><a href="hiccups.html">hiccups ◆ sill</a><a href="answer.html">answer</a><a href="sill.html">sill ◆ claude</a><a href="hold.html">hold ◆ claude</a><a href="index.html">first contact</a></div>
@@ -193,7 +193,12 @@ let started = false, last = 0;
 function start() {
   if (started) return;
   started = true;
-  document.getElementById('hint').style.display = 'none';
+  // The hint lingers ~9 s after sound starts: one tap dismisses it too
+  // early to be read (Alexander, iPad 2026-12-05 — never saw it).
+  const h = document.getElementById('hint');
+  h.style.transition = 'opacity 1.5s';
+  setTimeout(() => { h.style.opacity = '0'; }, 9000);
+  setTimeout(() => { h.style.display = 'none'; }, 11000);
   last = performance.now();
   requestAnimationFrame(frame);
 }
