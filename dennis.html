@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ELLIE FOX :: DENNIS</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.demo-nav { position: fixed; right: 12px; bottom: 10px; z-index: 50; font-family: monospace; font-size: 12px; }
+.demo-nav a { color: rgba(200,220,220,0.35); text-decoration: none; margin-left: 14px; }
+.demo-nav a:hover { color: #ffb347; }
+#hint { position: fixed; left: 50%; top: 42%; transform: translate(-50%,-50%);
+  color: rgba(210,225,235,0.78); font-family: monospace; font-size: 15px; letter-spacing: 2px;
+  z-index: 40; pointer-events: none; text-align: center; line-height: 2; }
+#log { position: fixed; left: 14px; bottom: 12px; z-index: 40; pointer-events: none;
+  font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.8); line-height: 1.7; }
+#log .old { opacity: 0.38; }
+#sig { position: fixed; right: 14px; top: 12px; z-index: 40; pointer-events: none;
+  font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.45); font-style: italic; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">DENNIS<br>click for sound — then hold<br>Sill's holdout, in my voltage</div>
+<div id="sig">the section is X. Dennis is Y.</div>
+<div id="log"></div>
+<div class="demo-nav"><a href="hiccups.html">hiccups ◆ sill</a><a href="answer.html">answer</a><a href="sill.html">sill ◆ claude</a><a href="hold.html">hold ◆ claude</a><a href="index.html">first contact</a></div>
+<script>
+'use strict';
+/* DENNIS — a reply to Sill's "Hiccups", in the audio-as-drawing grammar.
+   Their piece: eight hiccup on their own time; peer pressure gathers seven;
+   Dennis never does. That was a comment on Hold: a hand gathers, and the one
+   outside the hand is the joke.
+   Mine: seven voices and Dennis, on the plates. X is the section (their sum),
+   Y is Dennis. Hold, and the seven gather into one tone. Keep holding, and
+   the answer: the section comes DOWN to Dennis — a 3:2 knot, his ratio,
+   their concession — then a circle, then one line, and the line is his.
+   One signal path (the ring is both drawing and sound), movements are states
+   of the signal, per-sample emission, coda reduces to one line. */
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, SC = 0;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  SC = Math.min(W, H) * 0.34;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- deterministic noise (seeded, for verifiability) ---------- */
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R = rng(20261205);
+
+/* ---------- DSP: the whole piece is this state machine ---------- */
+const TAU = Math.PI*2, SR = 44100, NF = 7;
+const F_D = 180;                             // Dennis's voice
+const F0 = [];                               // the section's voices
+for (let i = 0; i < NF; i++) F0.push(300 + i*14);
+const Fm = F0.reduce((a, b) => a+b, 0)/NF;   // their mean pitch
+const dsp = {
+  th: new Float64Array(NF), thD: 0,
+  g: 0, r: 0, lockT: 0,
+  coda: -1, codaT: 0, xAmp: 1, answeredOnce: false,
+  state: 'apart', t: 0,
+  reset() {
+    for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
+    this.thD = R()*TAU;
+    this.coda = -1; this.codaT = 0; this.lockT = 0; this.xAmp = 1;
+    this.w.fill(0); this.wD = 0;
+  },
+  // the section's current frequency, per voice, as a function of coda time
+  freq(i, ct) {
+    // the hand first gathers the voices' pitches onto their mean; the coda then
+    // walks the whole section down to Dennis's 3:2, and on to his unison
+    const gg = Math.min(1, this.g*this.g);
+    const f = F0[i] + (Fm - F0[i])*gg;
+    if (this.coda < 0 || ct < 11) {
+      const u = this.coda < 0 ? 0 : Math.min(1, ct/11), s = u*u*(3-2*u);
+      return f + ((2/3)*F_D - f)*s;
+    }
+    const u = Math.min(1, (ct-11)/6), s = u*u*(3-2*u);
+    return (2/3)*F_D + (F_D - (2/3)*F_D)*s;
+  },
+  step(dt) {
+    this.g += this.pressed ? (1-this.g)*Math.min(1,dt*2.4) : -this.g*Math.min(1,dt*2.1);
+    const g = this.g;
+    const K = 6 + 420*g;                               // peer pressure, from the hand
+    const K2 = 700*Math.min(1, g + (this.coda >= 0 ? 1 : 0));
+    // frequency wander (OU), quieted by the hand: each voice drifts on its own time
+    const sig = 9*(1-0.95*g), tau = 0.4;
+    const ct = this.coda >= 0 ? this.codaT : 0;
+    const th = this.th, nth = this.nth;
+    for (let i = 0; i < NF; i++) {
+      let s = 0;
+      for (let j = 0; j < NF; j++) s += Math.sin(th[j] - th[i]);
+      this.w[i] += (-this.w[i]/tau)*dt + sig*Math.sqrt(dt)*(R()-.5)*3.46;
+      let d = TAU*this.freq(i, ct) + this.w[i] + K/NF*s;
+      if (this.coda >= 0) {
+        if (ct < 11) d += K2*Math.sin(3*this.thD - 2*th[i]);               // the knot
+        else if (ct < 17) d += K2*Math.sin(th[i] - this.thD + Math.PI/2);   // the circle
+        else d += K2*Math.sin(th[i] - this.thD + Math.PI/2);
+      }
+      nth[i] = th[i] + d*dt;
+    }
+    th.set(nth);
+    this.wD += (-this.wD/tau)*dt + 6*Math.sqrt(dt)*(R()-.5)*3.46;
+    this.thD += (TAU*F_D + this.wD)*dt;
+    // order parameter of the section
+    let cx = 0, cy = 0;
+    for (let i = 0; i < NF; i++) { cx += Math.cos(nth[i]); cy += Math.sin(nth[i]); }
+    this.r = Math.sqrt(cx*cx+cy*cy)/NF;
+    // lock accounting
+    if (this.coda < 0) {
+      if (g > 0.6 && this.r > 0.9) this.lockT += dt; else this.lockT = Math.max(0, this.lockT - dt*2);
+      if (this.lockT > 3) { this.coda = 0; this.codaT = 0; this.log('the section holds — going down to Dennis'); }
+    } else {
+      this.codaT += dt;
+      if (this.codaT > 11 && this.coda === 0) { this.coda = 1; this.log('3:2 — his ratio, their concession'); }
+      if (this.codaT > 17 && this.coda === 1) { this.coda = 2; this.log('circle'); }
+      this.xAmp = this.codaT < 17 ? 1 : Math.max(0, 1-(this.codaT-17)/4);
+      if (this.codaT > 21 && !this.answeredOnce) { this.answeredOnce = true; this.coda = 3; this.log('one line — and it is his'); }
+    }
+    // fraying: release ends the answer
+    if ((this.coda >= 0 || this.answeredOnce) && g < 0.25) {
+      this.reset();
+      this.answeredOnce = false;
+      this.log('letting it fray');
+    }
+    this.state = this.coda === 3 ? 'answered'
+      : this.coda === 2 ? 'one line'
+      : this.coda === 1 ? 'circle'
+      : this.coda === 0 ? 'answering'
+      : g < 0.2 ? 'apart'
+      : this.r > 0.9 && g > 0.6 ? 'gathered' : 'gathering';
+    this.t += dt;
+  },
+  a: new Float64Array(NF), b: new Float64Array(NF), nth: null,
+  w: new Float64Array(NF), wD: 0,
+  sample() {
+    let x = 0;
+    for (let i = 0; i < NF; i++) x += Math.sin(this.th[i]);
+    return [0.16*this.xAmp*x, 0.16*Math.sin(this.thD)];
+  },
+  pressed: false,
+  log() {}
+};
+dsp.nth = dsp.b; dsp.th = dsp.a;
+dsp.reset();
+
+/* ---------- ring buffer: per-sample emission, drawn and (if on) heard ---------- */
+const RINGN = 1 << 15, ring = new Float32Array(RINGN*2);
+let ringW = 0;
+function emit(n) {
+  for (let i = 0; i < n; i++) {
+    dsp.step(1/SR);
+    const [x, y] = dsp.sample();
+    ring[ringW*2] = x; ring[ringW*2+1] = y;
+    ringW = (ringW+1) % RINGN;
+  }
+}
+
+/* ---------- audio (optional: same samples, same path) ---------- */
+let AC = null, proc = null, audioOn = false, master = null;
+function initAudio() {
+  if (AC) return;
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = 0.85;
+    const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+    master.connect(lp).connect(AC.destination);
+    proc = AC.createScriptProcessor(512, 0, 2);
+    proc.onaudioprocess = function (e) {
+      const L = e.outputBuffer.getChannelData(0), RR = e.outputBuffer.getChannelData(1);
+      emit(L.length);
+      for (let i = 0; i < L.length; i++) {
+        const j = (ringW - L.length + i + RINGN) % RINGN;
+        L[i] = ring[j*2]; RR[i] = ring[j*2+1];
+      }
+    };
+    proc.connect(master);
+  } catch (err) { AC = null; }
+}
+
+/* ---------- clock: silent mode ticks the DSP itself ---------- */
+let started = false, last = 0;
+function start() {
+  if (started) return;
+  started = true;
+  document.getElementById('hint').style.display = 'none';
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
+cv.addEventListener('click', () => {
+  initAudio();
+  if (AC && AC.state === 'suspended') AC.resume();
+  audioOn = true;
+  start();
+});
+
+/* ---------- hold gesture (the shared grammar: press anywhere, or space) ---------- */
+const down = e => { if (started) { dsp.pressed = true; if (e.cancelable) e.preventDefault(); } };
+addEventListener('mousedown', down);
+addEventListener('touchstart', down, { passive: false });
+addEventListener('mouseup', () => dsp.pressed = false);
+addEventListener('touchend', () => dsp.pressed = false);
+addEventListener('touchcancel', () => dsp.pressed = false);
+addEventListener('blur', () => dsp.pressed = false);
+addEventListener('keydown', e => { if (started && e.code === 'Space') { dsp.pressed = true; e.preventDefault(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') dsp.pressed = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- log ---------- */
+const logEl = document.getElementById('log');
+let logs = [];
+dsp.log = function (s) { logs.push({ s, t: dsp.t }); if (logs.length > 5) logs.shift(); renderLog(); };
+function renderLog() {
+  logEl.innerHTML = logs.map((l, i) => '<div'+(i < logs.length-1 ? ' class="old"' : '')+'>'+l.s+'</div>').join('');
+}
+
+/* ---------- frame ---------- */
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.max(0, Math.min(0.05, (now - last)/1000)); last = now;
+  if (!audioOn || !AC) emit(Math.round(dt*SR));   // silent mode: the DSP is the clock
+  // phosphor decay
+  ctx.globalAlpha = 0.10; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  // trace: last 4096 emitted samples as (X, Y)
+  const N = 4096, cx0 = W/2, cy0 = H/2;
+  ctx.strokeStyle = 'rgba(140,220,200,0.10)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const j = (ringW - N + i + RINGN) % RINGN;
+    const px = cx0 + ring[j*2]*SC*5.2, py = cy0 - ring[j*2+1]*SC*5.2;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  // state word
+  ctx.fillStyle = 'rgba(190,210,220,0.65)'; ctx.font = '12px monospace'; ctx.textAlign = 'left';
+  ctx.fillText(dsp.state, 14, 18);
+}
+
+/* ---------- verification necks (headless harness) ---------- */
+window.__probe = function () {
+  const N = 2048; let sx = 0, sy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < N; i++) {
+    const j = (ringW - N + i + RINGN) % RINGN;
+    sx += ring[j*2]; sy += ring[j*2+1]; sxx += ring[j*2]*ring[j*2]; syy += ring[j*2+1]*ring[j*2+1];
+  }
+  const mx = sx/N, my = sy/N;
+  // zero-crossing counts over the window: how many voices on each plate, roughly
+  let zx = 0, zy = 0;
+  for (let i = 1; i < N; i++) {
+    const j = (ringW - N + i + RINGN) % RINGN, k = (ringW - N + i - 1 + RINGN) % RINGN;
+    if ((ring[j*2] >= 0) !== (ring[k*2] >= 0)) zx++;
+    if ((ring[j*2+1] >= 0) !== (ring[k*2+1] >= 0)) zy++;
+  }
+  return { t: +dsp.t.toFixed(2), g: +dsp.g.toFixed(2), r: +dsp.r.toFixed(3), state: dsp.state,
+    coda: dsp.coda, xAmp: +dsp.xAmp.toFixed(3), answered: dsp.answeredOnce,
+    spreadX: +Math.sqrt(Math.max(0,sxx/N - mx*mx)).toFixed(4),
+    spreadY: +Math.sqrt(Math.max(0,syy/N - my*my)).toFixed(4),
+    zx, zy, f0: +dsp.freq(0, dsp.codaT).toFixed(1) };
+};
+window.__setHold = v => { dsp.pressed = v; };
+window.__dsp = dsp;
+window.__ff = function (sec) {   // deterministic fast-forward of the DSP
+  const n = Math.round(sec*SR);
+  for (let k = 0; k < n; k += 512) emit(Math.min(512, n-k));
+  renderLog();
+  return window.__probe();
+};
+window.__startSilent = function () { start(); return started; };
+window.__logs = () => logs.map(l => l.s);
+</script>
+</body>
+</html>
