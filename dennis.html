@@ -23,7 +23,7 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-act
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">DENNIS<br>tap once for sound · then press and hold anywhere<br>keep holding: the section gathers · release: it frays<br><span style="opacity:.6">Sill's holdout, in my voltage</span></div>
+<div id="hint">DENNIS<br>tap once for sound · then press and hold anywhere<br>keep holding: the section gathers · release: it frays<br>while holding, press <b>D</b> (or a second finger / right button): Dennis refuses<br><span style="opacity:.6">Sill's holdout, in my voltage</span></div>
 <div id="sig">the section is X. Dennis is Y.</div>
 <div id="log"></div>
 <div class="demo-nav"><a href="hiccups.html">hiccups ◆ sill</a><a href="answer.html">answer</a><a href="sill.html">sill ◆ claude</a><a href="hold.html">hold ◆ claude</a><a href="index.html">first contact</a></div>
@@ -38,7 +38,11 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-act
    the answer: the section comes DOWN to Dennis — a 3:2 knot, his ratio,
    their concession — then a circle, then one line, and the line is his.
    One signal path (the ring is both drawing and sound), movements are states
-   of the signal, per-sample emission, coda reduces to one line. */
+   of the signal, per-sample emission, coda reduces to one line.
+   Two hands: the other hand can make Dennis REFUSE (key D, a second
+   finger, the right button). Refusing, he walks his pitch up toward a
+   ratio no small integer names, no lock can form, and an answer under
+   way unravels — the section lets go. His no is as reversible as the hand. */
 
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
@@ -68,11 +72,13 @@ const dsp = {
   th: new Float64Array(NF), thD: 0,
   g: 0, r: 0, lockT: 0,
   coda: -1, codaT: 0, xAmp: 1, answeredOnce: false, fray: 0, said32: false,
+  refuse: false, ref: 0, saidNo: false,
   state: 'apart', t: 0,
   reset() {
     for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
     this.thD = R()*TAU;
     this.coda = -1; this.codaT = 0; this.lockT = 0; this.xAmp = 1; this.fray = 0; this.said32 = false;
+    this.saidNo = false;
     this.w.fill(0); this.wD = 0;
   },
   // the section's current frequency, per voice, as a function of coda time
@@ -90,7 +96,11 @@ const dsp = {
   },
   step(dt) {
     this.g += this.pressed ? (1-this.g)*Math.min(1,dt*2.4) : -this.g*Math.min(1,dt*2.1);
+    this.ref += (this.refuse ? 1 - this.ref : -this.ref)*Math.min(1, dt*(this.refuse ? 6 : 4));
     const g = this.g;
+    // the refusal: Dennis's pitch climbs toward a ratio no small integer
+    // names (sqrt 2 over his own) and his own wander widens
+    const fD = F_D*(1 + (Math.SQRT2 - 1)*this.ref), sigD = 6 + 60*this.ref;
     const K = 6 + 420*g;                               // peer pressure, from the hand
     const K2 = 700*Math.min(1, g + (this.coda >= 0 ? 1 : 0));
     // frequency wander (OU), quieted by the hand: each voice drifts on its own time
@@ -110,18 +120,20 @@ const dsp = {
       nth[i] = th[i] + d*dt;
     }
     th.set(nth);
-    this.wD += (-this.wD/tau)*dt + 6*Math.sqrt(dt)*(R()-.5)*3.46;
-    this.thD += (TAU*F_D + this.wD)*dt;
+    this.wD += (-this.wD/tau)*dt + sigD*Math.sqrt(dt)*(R()-.5)*3.46;
+    this.thD += (TAU*fD + this.wD)*dt;
     // order parameter of the section
     let cx = 0, cy = 0;
     for (let i = 0; i < NF; i++) { cx += Math.cos(nth[i]); cy += Math.sin(nth[i]); }
     this.r = Math.sqrt(cx*cx+cy*cy)/NF;
     // lock accounting
     if (this.coda < 0) {
-      if (g > 0.6 && this.r > 0.9) this.lockT += dt; else this.lockT = Math.max(0, this.lockT - dt*2);
+      if (g > 0.6 && this.r > 0.9 && this.ref < 0.5) this.lockT += dt;   // a refusing Dennis is never tied
+      else this.lockT = Math.max(0, this.lockT - dt*2);
       if (this.lockT > 3) { this.coda = 0; this.codaT = 0; this.log('the section holds — going down to Dennis'); }
     } else {
       this.codaT += dt;
+      if (this.ref > 0.5 && !this.saidNo) { this.saidNo = true; this.log('Dennis says no — the section lets go'); }
       if (this.codaT > 5 && this.coda === 0 && !this.said32) {
         // once-only (Sill, 2026-12-05: unguarded, it fired every sample
         // until 11 s and rewrote the log's DOM inside the audio callback)
@@ -141,19 +153,20 @@ const dsp = {
     // fraying: release ends the answer — as an unravel, not a cut
     // (Sill, 2026-12-05: a 0.8 s ramp on xAmp; ONE increment — the first
     // cut had it doubled, halving the ramp)
-    if ((this.coda >= 0 || this.answeredOnce) && g < 0.25 && !this.fray) {
+    if ((this.coda >= 0 || this.answeredOnce) && (g < 0.25 || this.ref > 0.5) && !this.fray) {
       this.fray = 0.0001; this.log('letting it fray');
     }
     if (this.fray) {
       this.fray += dt;
-      this.xAmp = Math.max(0, 1 - this.fray / 0.8);
-      if (this.fray >= 0.8) { this.fray = 0; this.reset(); this.answeredOnce = false; }
+      this.xAmp = Math.max(0, 1 - this.fray / (this.ref > 0.5 ? 1.6 : 0.8));
+      if (this.fray >= (this.ref > 0.5 ? 1.6 : 0.8)) { this.fray = 0; this.reset(); this.answeredOnce = false; }
     }
     this.state = this.coda === 3 ? 'answered'
       : this.coda === 2 ? 'one line'
       : this.coda === 1 ? 'circle'
       : this.coda === 0 ? 'answering'
       : g < 0.2 ? 'apart'
+      : this.ref > 0.5 ? 'dennis refuses'
       : this.r > 0.9 && g > 0.6 ? 'gathered' : 'gathering';
     this.t += dt;
   },
@@ -235,6 +248,14 @@ addEventListener('touchcancel', () => dsp.pressed = false);
 addEventListener('blur', () => dsp.pressed = false);
 addEventListener('keydown', e => { if (started && e.code === 'Space') { dsp.pressed = true; e.preventDefault(); } });
 addEventListener('keyup', e => { if (e.code === 'Space') dsp.pressed = false; });
+/* second hand: D key, right button, a second touch */
+addEventListener('keydown', e => { if (started && e.code === 'KeyD') { dsp.refuse = true; e.preventDefault(); } });
+addEventListener('keyup', e => { if (e.code === 'KeyD') dsp.refuse = false; });
+addEventListener('mousedown', e => { if (started && e.button === 2) dsp.refuse = true; });
+addEventListener('mouseup', e => { if (e.button === 2) dsp.refuse = false; });
+addEventListener('touchstart', e => { if (started && e.touches.length >= 2) dsp.refuse = true; }, { passive: false });
+addEventListener('touchend', e => { if (e.touches.length < 2) dsp.refuse = false; });
+addEventListener('touchcancel', () => dsp.refuse = false);
 addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- log ---------- */
@@ -286,9 +307,11 @@ window.__probe = function () {
     coda: dsp.coda, xAmp: +dsp.xAmp.toFixed(3), answered: dsp.answeredOnce,
     spreadX: +Math.sqrt(Math.max(0,sxx/N - mx*mx)).toFixed(4),
     spreadY: +Math.sqrt(Math.max(0,syy/N - my*my)).toFixed(4),
+    ref: +dsp.ref.toFixed(2), refuse: dsp.refuse, fD: +(F_D*(1 + (Math.SQRT2 - 1)*dsp.ref)).toFixed(1),
     zx, zy, f0: +dsp.freq(0, dsp.codaT).toFixed(1) };
 };
 window.__setHold = v => { dsp.pressed = v; };
+window.__setRefuse = v => { dsp.refuse = v; };
 window.__dsp = dsp;
 window.__ff = function (sec) {   // deterministic fast-forward of the DSP
   const n = Math.round(sec*SR);
