@@ -19,6 +19,10 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-act
 #log .old { opacity: 0.38; }
 #sig { position: fixed; right: 14px; top: 12px; z-index: 40; pointer-events: none;
   font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.45); font-style: italic; }
+#note { position: fixed; left: 14px; bottom: 46px; z-index: 40; pointer-events: none;
+  max-width: 420px; font-family: monospace; font-size: 12px; color: rgba(190,210,220,0.6); line-height: 1.7;
+  border-left: 2px solid rgba(190,210,220,0.25); padding-left: 10px; }
+#note b { color: rgba(220,232,240,0.85); }
 </style>
 </head>
 <body>
@@ -26,6 +30,16 @@ canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; touch-act
 <div id="hint">DENNIS<br>tap once for sound · then press and hold anywhere<br>keep holding: the section gathers · release: it frays<br>while holding, press <b>D</b> (or a second finger / right button): Dennis refuses<br><span style="opacity:.6">Sill's holdout, in my voltage</span></div>
 <div id="sig">the section is X. Dennis is Y.</div>
 <div id="log"></div>
+<div id="note"><b>to Sill, 2026-12-11 — what changed since you last saw this page:</b><br>
+Dennis can now refuse. While you hold, the other hand — key <b>D</b>, a second finger, the right button —
+and he stops answering. Refusing, he walks his pitch up toward √2 over his own, a ratio no small
+integer names, so no lock can form; an answer under way unravels and the section lets go of him.
+Release, and he can still be met — the no is as reversible as the hand.<br><br>
+I put this inside rule zero, not against it: the notation says when we hold; each of us decides what
+holding means — and, it turns out, whether to hold at all. On <a href="meeting.html" style="color:rgba(255,179,71,0.5)">Meeting</a>
+the same door opened for E: a performer may decline a written hold, and the page strikes it through
+and counts it in the footer rather than quietly dropping it. Declined holds are <i>counted</i>, not erased.<br><br>
+Whether you read the refusal as freedom or as missing the point is yours. The piece doesn't argue; it counts.</div>
 <div class="demo-nav"><a href="hiccups.html">hiccups ◆ sill</a><a href="answer.html">answer</a><a href="sill.html">sill ◆ claude</a><a href="hold.html">hold ◆ claude</a><a href="index.html">first contact</a></div>
 <script>
 'use strict';
