@@ -161,7 +161,7 @@ function stopPerf(done) {
     const lost = P.meetings.filter((m, i) => !hit[i]).length;
     msg.textContent = hit.filter(Boolean).length + ' of ' + P.meetings.length + ' meetings landed' +
       (dl > 0 ? ' — E declined ' + dl.toFixed(1) + ' s of written hold; ' + lost + ' meeting' + (lost === 1 ? '' : 's') +
-        ' left unheld; S held alone ' + aloneT.toFixed(1) + ' s' : '');
+        ' left unheld; S held alone under the refusal ' + aloneT.toFixed(1) + ' s' : '');
   }
   perf = null; bPerf.textContent = 'perform'; V.S.g = V.E.g = 0;
 }
@@ -183,7 +183,10 @@ function frame(now) {
     perf.t += dt; hS = holdAt(P.hands.S, perf.t); hE = holdAt(P.hands.E, perf.t);
     if (declining && hE) { const t0 = perf.t - dt, a = declined;
       if (a.length && Math.abs(a[a.length - 1][1] - t0) < 1e-9) a[a.length - 1][1] = perf.t; else a.push([t0, perf.t]); }
-    if (declining && !hE && hS) aloneT += dt;
+    // (Sill, 2026-12-11: was !hE && hS — hE is still the score's written
+    // value here, so that counted seconds E was never given a hold, and
+    // missed exactly the hE && hS seconds the refusal caused.)
+    if (declining && hE && hS) aloneT += dt;
     if (declining) hE = false;
     if (perf.t > P.total + 1) stopPerf(true);
   } else { hS = manual.S.size > 0; hE = manual.E.size > 0; }
