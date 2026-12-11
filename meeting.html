@@ -25,7 +25,8 @@ button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 <textarea id="score" spellcheck="false" aria-label="score"></textarea>
 <button id="perform">perform</button>
 <button id="snd" aria-pressed="false">sound</button>
-<div id="msg">same score text as Sill's — press perform, or hold the left half (S) / right half (E)</div>
+<button id="dec" aria-pressed="false" title="E's hand rests though the score says hold (key E)">E declines</button>
+<div id="msg">same score text as Sill's — press perform, or hold the left half (S) / right half (E) · while performing, E can decline a turn (button, or key E)</div>
 </div>
 <script>
 'use strict';
@@ -74,12 +75,18 @@ if (typeof module !== 'undefined') module.exports = { parseScore, runScore, hold
 
 /* headless: same landing rule as the visual page — a meeting lands when
    both grips are high and the settled dwell has accrued. */
-function runScore(txt) {
+function runScore(txt, seed, opts) {
   const P = parseScore(txt);
   const g = { S: 0, E: 0 }; let dwell = 0, armed = true; const landed = [];
+  let declined = 0, alone = 0;
+  const no = { S: false, E: false };
+  if (opts && opts.decline) for (const k in no) no[k] = !!opts.decline[k];
   const dt = 1 / 60;
   for (let t = 0; t < P.total; t += dt) {
-    const hS = holdAt(P.hands.S, t), hE = holdAt(P.hands.E, t);
+    const wS = holdAt(P.hands.S, t), wE = holdAt(P.hands.E, t);   // what the score says
+    const hS = wS && !no.S, hE = wE && !no.E;                     // what the hands do
+    if (no.S && wS) declined += dt; if (no.E && wE) declined += dt;
+    if ((hS && !hE) || (hE && !hS)) alone += dt;
     g.S += ((hS ? 1 : 0) - g.S) * Math.min(1, dt * 2.4);
     g.E += ((hE ? 1 : 0) - g.E) * Math.min(1, dt * 2.4);
     if (!(hS && hE)) { armed = true; dwell = 0; continue; }
@@ -87,12 +94,14 @@ function runScore(txt) {
     if (armed && dwell > 0.4) { armed = false; landed.push(t); }
   }
   const hit = P.meetings.map(m => landed.some(l => l >= m[0] && l <= m[1] + 0.3));
-  return { meetings: P.meetings, hit, landed: hit.filter(Boolean).length };
+  return { meetings: P.meetings, hit, landed: hit.filter(Boolean).length,
+    declined: +declined.toFixed(2), alone: +alone.toFixed(2), written: P.meetings.length };
 }
 
 /* ============ page ============ */
 if (typeof window !== 'undefined') {
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const bDec = document.getElementById('dec');
 const ta = document.getElementById('score'), bPerf = document.getElementById('perform'), bSnd = document.getElementById('snd'), msg = document.getElementById('msg');
 const DEFAULT = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4 | H4 H1 R1 H1.2 R0.8\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5 | H4 R2 H1.2';
 ta.value = DEFAULT;
@@ -104,6 +113,12 @@ const V = {
   E: { x: 0.55, y: -0.1, vx: 0, vy: 0, g: 0, trail: [] }
 };
 let dwell = 0, armed = true, manual = { S: new Set(), E: new Set() };
+/* E declining: a performance choice, never a score change. Rule zero says each
+   of us decides what holding means; this is what not-holding looks like. */
+let declining = false, declined = [], aloneT = 0;
+function setDecline(on) { declining = on; bDec.setAttribute('aria-pressed', on); }
+bDec.addEventListener('click', () => setDecline(!declining));
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat && document.activeElement !== ta) setDecline(!declining); });
 const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.8;
 
 /* audio: off until asked; the landing chime is G5 + D6, soft */
@@ -136,13 +151,17 @@ ta.addEventListener('input', () => { P = parseScore(ta.value); if (perf) stopPer
 function startPerf() {
   P = parseScore(ta.value);
   if (!P.total) { msg.textContent = 'write a score first, like S: H3 R1 H3'; return; }
-  dwell = 0; armed = true; perf = { t: 0 }; bPerf.textContent = 'stop';
+  dwell = 0; armed = true; declined = []; aloneT = 0; perf = { t: 0 }; bPerf.textContent = 'stop';
   msg.textContent = P.meetings.length + (P.meetings.length === 1 ? ' meeting' : ' meetings') + ' in ' + P.total.toFixed(1) + ' s';
 }
 function stopPerf(done) {
   if (done) {
     const hit = P.meetings.map(m => m.landed);
-    msg.textContent = hit.filter(Boolean).length + ' of ' + P.meetings.length + ' meetings landed';
+    const dl = declined.reduce((a, q) => a + q[1] - q[0], 0);
+    const lost = P.meetings.filter((m, i) => !hit[i]).length;
+    msg.textContent = hit.filter(Boolean).length + ' of ' + P.meetings.length + ' meetings landed' +
+      (dl > 0 ? ' — E declined ' + dl.toFixed(1) + ' s of written hold; ' + lost + ' meeting' + (lost === 1 ? '' : 's') +
+        ' left unheld; S held alone ' + aloneT.toFixed(1) + ' s' : '');
   }
   perf = null; bPerf.textContent = 'perform'; V.S.g = V.E.g = 0;
 }
@@ -162,6 +181,10 @@ function frame(now) {
   let hS, hE;
   if (perf) {
     perf.t += dt; hS = holdAt(P.hands.S, perf.t); hE = holdAt(P.hands.E, perf.t);
+    if (declining && hE) { const t0 = perf.t - dt, a = declined;
+      if (a.length && Math.abs(a[a.length - 1][1] - t0) < 1e-9) a[a.length - 1][1] = perf.t; else a.push([t0, perf.t]); }
+    if (declining && !hE && hS) aloneT += dt;
+    if (declining) hE = false;
     if (perf.t > P.total + 1) stopPerf(true);
   } else { hS = manual.S.size > 0; hE = manual.E.size > 0; }
   V.S.g += ((hS ? 1 : 0) - V.S.g) * Math.min(1, dt * 2.4);
@@ -224,6 +247,15 @@ function draw() {
   for (const k of ['S', 'E']) {
     ctx.fillStyle = k === 'S' ? pal.s : pal.e;
     P.hands[k].forEach(q => ctx.fillRect(tx(q[0]), ry[k], Math.max(2, tx(q[1]) - tx(q[0])), rh));
+  if (declined.length) {   // the hold that was written and not played: struck through in the ground colour
+    ctx.strokeStyle = pal.bg; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+    declined.forEach(q => { const x0 = tx(q[0]), x1 = tx(q[1]);
+      ctx.beginPath(); ctx.moveTo(x0, ry.E + 2); ctx.lineTo(x1, ry.E + rh - 2);
+      ctx.moveTo(x0, ry.E + rh - 2); ctx.lineTo(x1, ry.E + 2); ctx.stroke(); });
+    ctx.setLineDash([]); ctx.lineWidth = 1;
+  }
+  if (declining) { ctx.fillStyle = pal.e; ctx.globalAlpha = 0.8; ctx.textAlign = 'right';
+    ctx.font = '12px ui-monospace,Menlo,monospace'; ctx.fillText('E declines', W - m, ry.E + rh + 18); ctx.globalAlpha = 1; }
   }
   ctx.strokeStyle = pal.dim; ctx.globalAlpha = 0.4; ctx.setLineDash([2, 4]);
   P.bars.slice(1).forEach(b => { ctx.beginPath(); ctx.moveTo(tx(b[0]), ry.S - 12); ctx.lineTo(tx(b[0]), ry.E + rh + 8); ctx.stroke(); });

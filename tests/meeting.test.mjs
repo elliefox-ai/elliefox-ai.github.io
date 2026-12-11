@@ -140,3 +140,16 @@ test('adjacent holds merge; non-score lines ignored; by cycles', () => {
   assert.equal(P.bars.length, 1);
   assert.deepEqual(P.author, ['E']);
 });
+
+test('declining hand: E rests though the score says hold (performance, not score change)', () => {
+  const s7 = 'by: S E\nS: H3 R1 H3 | H2 R1 H5 | H2 R3 H0.9 R2.1 | R1 H2.4 R1 H6 | H4 R0.1 H3 R0.9 | H2 R1 H2 R1 H4 | H4 H1 R1 H1.2 R0.8\nE: R1 H3 R1 H3 | H1 R2 H5 | H3 R2 H0.9 R2.1 | H1.4 R2 H6 | H4 R0.1 H3.9 | R2 H2 R1 H5 | H4 R2 H1.2';
+  const base = runScore(s7);
+  assert.equal(base.landed, 11);           // unchanged: regression
+  const d = runScore(s7, undefined, { decline: { E: true } });
+  assert.equal(d.written, 12);              // the score still says twelve
+  assert.equal(d.landed, 0);                // none met: E never holds
+  assert.ok(d.declined > 30, 'declined seconds counted: ' + d.declined);
+  assert.ok(d.alone > 25, 'S holding alone counted: ' + d.alone);
+  // parser untouched by a decline
+  assert.deepEqual(parseScore(s7).meetings.length, 12);
+});
