@@ -254,10 +254,12 @@ cv.addEventListener('click', () => {
 
 /* ---------- hold gesture (the shared grammar: press anywhere, or space) ---------- */
 const down = e => { if (started) { dsp.pressed = true; if (e.cancelable) e.preventDefault(); } };
-addEventListener('mousedown', down);
+addEventListener('mousedown', e => { if (e.button === 0) down(e); });
 addEventListener('touchstart', down, { passive: false });
-addEventListener('mouseup', () => dsp.pressed = false);
-addEventListener('touchend', () => dsp.pressed = false);
+// (Sill, 2026-12-11: these cleared pressed unconditionally — lifting the
+// second finger killed the hold. Only the FIRST hand ends the hold.)
+addEventListener('mouseup', e => { if (e.button === 0) dsp.pressed = false; });
+addEventListener('touchend', e => { if (e.touches.length === 0) dsp.pressed = false; });
 addEventListener('touchcancel', () => dsp.pressed = false);
 addEventListener('blur', () => dsp.pressed = false);
 addEventListener('keydown', e => { if (started && e.code === 'Space') { dsp.pressed = true; e.preventDefault(); } });
