@@ -256,7 +256,12 @@ function draw() {
     // mark, and gone when the span is; coextensive, like sigD — never a tally).
     ctx.strokeStyle = pal.e; ctx.globalAlpha = 0.55; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
     declined.forEach((q, di) => { const x0 = tx(q[0]), x1 = tx(q[1]);
-      const sh = i => Math.sin((i * 12.9898 + di * 78.233) * 43758.5453 % Math.PI) * 1.6;
+      // seed from the WRITTEN hold's bounds, not the measured decline edges —
+      // (Sill, 2026-12-11: measured edges come from perf.t - dt, so they follow
+      // frame timing; the written block is identical in browser and headless)
+      const wh = P.hands.E.find(([a, b]) => q[0] >= a - 1e-9 && q[0] < b) || q;
+      const sd = wh[0] * 12.9898 + wh[1] * 78.233;
+      const sh = i => Math.sin((i * 12.9898 + sd) * 43758.5453 % Math.PI) * 1.6;
       ctx.beginPath();
       for (let i = 0; i <= 8; i++) { const x = x0 + (x1 - x0) * i / 8, y = ry.E + 2 + (rh - 4) * i / 8 + sh(i);
         i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
