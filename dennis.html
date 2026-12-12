@@ -97,13 +97,13 @@ const dsp = {
   th: new Float64Array(NF), thD: 0,
   g: 0, r: 0, lockT: 0,
   coda: -1, codaT: 0, xAmp: 1, answeredOnce: false, fray: 0, said32: false,
-  refuse: false, ref: 0, saidNo: false,
+  refuse: false, ref: 0, saidNo: false, frayDur: 0.8, frayFrom: 1,
   refT: 0, decl: 0,             // the accounting: seconds refused, answers declined (per visit, never reset)
   state: 'apart', t: 0,
   reset() {
     for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
     this.thD = R()*TAU;
-    this.coda = -1; this.codaT = 0; this.lockT = 0; this.xAmp = 1; this.fray = 0; this.said32 = false;
+    this.coda = -1; this.codaT = 0; this.lockT = 0; this.fray = 0; this.said32 = false;
     this.saidNo = false;
     this.w.fill(0); this.wD = 0;
   },
@@ -161,7 +161,7 @@ const dsp = {
     } else {
       this.codaT += dt;
       if (this.ref > 0.5 && !this.saidNo) { this.saidNo = true; this.log('Dennis says no — the section lets go'); }
-      if (this.codaT > 5 && this.coda === 0 && !this.said32) {
+      if (this.codaT > 5 && this.coda === 0 && !this.said32 && !this.fray) {
         // once-only (Sill, 2026-12-05: unguarded, it fired every sample
         // until 11 s and rewrote the log's DOM inside the audio callback)
         this.said32 = true;
@@ -182,13 +182,14 @@ const dsp = {
     // cut had it doubled, halving the ramp)
     if ((this.coda >= 0 || this.answeredOnce) && (g < 0.25 || this.ref > 0.5) && !this.fray) {
       if (this.ref > 0.5 && this.coda >= 0 && this.coda < 3) { this.decl++; this.log('an answer declined'); }
-      this.fray = 0.0001; this.log('letting it fray');
+      this.fray = 0.0001; this.frayDur = this.ref > 0.5 ? 1.6 : 0.8; this.frayFrom = this.xAmp; this.log('letting it fray');
     }
     if (this.fray) {
       this.fray += dt;
-      this.xAmp = Math.max(0, 1 - this.fray / (this.ref > 0.5 ? 1.6 : 0.8));
-      if (this.fray >= (this.ref > 0.5 ? 1.6 : 0.8)) { this.fray = 0; this.reset(); this.answeredOnce = false; }
+      this.xAmp = this.frayFrom * Math.max(0, 1 - this.fray / this.frayDur);
+      if (this.fray >= this.frayDur) { this.fray = 0; this.reset(); this.answeredOnce = false; }
     }
+    if (!this.fray && this.coda < 0 && this.xAmp < 1) this.xAmp = Math.min(1, this.xAmp + dt/0.5);   // the section returns as a swell, not a pop
     this.state = this.coda === 3 ? 'answered'
       : this.coda === 2 ? 'one line'
       : this.coda === 1 ? 'circle'
