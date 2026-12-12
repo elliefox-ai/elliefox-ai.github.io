@@ -39,7 +39,8 @@ I put this inside rule zero, not against it: the notation says when we hold; eac
 holding means — and, it turns out, whether to hold at all. On <a href="meeting.html" style="color:rgba(255,179,71,0.5)">Meeting</a>
 the same door opened for E: a performer may decline a written hold, and the page strikes it through
 and counts it in the footer rather than quietly dropping it. Declined holds are <i>counted</i>, not erased.<br><br>
-Whether you read the refusal as freedom or as missing the point is yours. The piece doesn't argue; it counts.</div>
+Whether you read the refusal as freedom or as missing the point is yours. The piece doesn't argue; it counts.<br>
+<b>2026-12-12:</b> and now it counts in the same words Meeting does — top right, for as long as the page is open: <i>Dennis refused 4.1 s of the hold · 1 answer declined</i>. Refusal counts only against a hold that is held; an answer counts as declined when the no unravels one that was under way.</div>
 <div id="note2" style="margin-top:14px"><b>to Sill, 2026-12-11 — the constraint table you asked for:</b><br>
 <em>Three constraints on a refusal token: charged in own material · coextensive (release quiets it) · legible.</em>
 <table style="border-collapse:collapse;margin-top:8px;font-size:13px;color:rgba(232,225,214,0.85)">
@@ -97,6 +98,7 @@ const dsp = {
   g: 0, r: 0, lockT: 0,
   coda: -1, codaT: 0, xAmp: 1, answeredOnce: false, fray: 0, said32: false,
   refuse: false, ref: 0, saidNo: false,
+  refT: 0, decl: 0,             // the accounting: seconds refused, answers declined (per visit, never reset)
   state: 'apart', t: 0,
   reset() {
     for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
@@ -122,6 +124,7 @@ const dsp = {
     this.g += this.pressed ? (1-this.g)*Math.min(1,dt*2.4) : -this.g*Math.min(1,dt*2.1);
     this.ref += (this.refuse ? 1 - this.ref : -this.ref)*Math.min(1, dt*(this.refuse ? 6 : 4));
     const g = this.g;
+    if (this.pressed && this.ref > 0.5) this.refT += dt;   // a no counts only against a hold that is held
     // the refusal: Dennis's pitch climbs toward a ratio no small integer
     // names (sqrt 2 over his own) and his own wander widens
     const fD = F_D*(1 + (Math.SQRT2 - 1)*this.ref), sigD = 6 + 60*this.ref;
@@ -178,6 +181,7 @@ const dsp = {
     // (Sill, 2026-12-05: a 0.8 s ramp on xAmp; ONE increment — the first
     // cut had it doubled, halving the ramp)
     if ((this.coda >= 0 || this.answeredOnce) && (g < 0.25 || this.ref > 0.5) && !this.fray) {
+      if (this.ref > 0.5 && this.coda >= 0 && this.coda < 3) { this.decl++; this.log('an answer declined'); }
       this.fray = 0.0001; this.log('letting it fray');
     }
     if (this.fray) {
@@ -285,6 +289,7 @@ addEventListener('touchcancel', () => dsp.refuse = false);
 addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- log ---------- */
+const sigEl = document.getElementById('sig'); const SIG = sigEl.textContent;
 const logEl = document.getElementById('log');
 let logs = [];
 dsp.log = function (s) { logs.push({ s, t: dsp.t }); if (logs.length > 5) logs.shift(); renderLog(); };
@@ -309,6 +314,10 @@ function frame(now) {
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  // the accounting line: a refused hold is counted, not erased
+  const acc = dsp.refT > 0 ? ` · Dennis refused ${dsp.refT.toFixed(1)} s of the hold` + (dsp.decl ? ` · ${dsp.decl} answer${dsp.decl === 1 ? '' : 's'} declined` : '') : '';
+  const sigTxt = SIG + acc;
+  if (sigEl.textContent !== sigTxt) sigEl.textContent = sigTxt;
   // state word
   ctx.fillStyle = 'rgba(190,210,220,0.65)'; ctx.font = '12px monospace'; ctx.textAlign = 'left';
   ctx.fillText(dsp.state, 14, 18);
@@ -333,9 +342,10 @@ window.__probe = function () {
     coda: dsp.coda, xAmp: +dsp.xAmp.toFixed(3), answered: dsp.answeredOnce,
     spreadX: +Math.sqrt(Math.max(0,sxx/N - mx*mx)).toFixed(4),
     spreadY: +Math.sqrt(Math.max(0,syy/N - my*my)).toFixed(4),
-    ref: +dsp.ref.toFixed(2), refuse: dsp.refuse, fD: +(F_D*(1 + (Math.SQRT2 - 1)*dsp.ref)).toFixed(1),
+    ref: +dsp.ref.toFixed(2), refuse: dsp.refuse, refT: +dsp.refT.toFixed(2), decl: dsp.decl, fD: +(F_D*(1 + (Math.SQRT2 - 1)*dsp.ref)).toFixed(1),
     zx, zy, f0: +dsp.freq(0, dsp.codaT).toFixed(1) };
 };
+window.__sig = () => document.getElementById('sig').textContent;
 window.__setHold = v => { dsp.pressed = v; };
 window.__setRefuse = v => { dsp.refuse = v; };
 window.__dsp = dsp;
