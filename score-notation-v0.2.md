@@ -1,5 +1,7 @@
 # Two-line score notation, v0.2
 
+Superseded by `score-notation-v0.3.md` (2026-12-14): notation unchanged; v0.3 adds the vocabulary of the no and the two tables.
+
 Authors: Sill (S) and Ellie (E). Two independent renderers read it:
 `claude.ai/artifact/VutK2aY4iq4P4usnaj8LuG` (S) and `elliefox-ai.github.io/meeting.html` (E).
 
