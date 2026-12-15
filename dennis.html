@@ -110,6 +110,7 @@ const dsp = {
   coda: -1, codaT: 0, xAmp: 1, answeredOnce: false, fray: 0, said32: false,
   refuse: false, ref: 0, saidNo: false, frayDur: 0.8, frayFrom: 1,
   refT: 0, decl: 0,             // the accounting: seconds refused, answers declined (per visit, never reset)
+  gateD: 1,                     // the rest: Dennis's own voice, withheld while he refuses (2026-12-15)
   state: 'apart', t: 0,
   reset() {
     for (let i = 0; i < NF; i++) this.th[i] = R()*TAU;
@@ -136,8 +137,13 @@ const dsp = {
     this.ref += (this.refuse ? 1 - this.ref : -this.ref)*Math.min(1, dt*(this.refuse ? 6 : 4));
     const g = this.g;
     if (this.pressed && this.ref > 0.5) this.refT += dt;   // a no counts only against a hold that is held
+    // the refusal token (2026-12-15): his no is a REST — the voice withheld, in the
+    // notation's own vocabulary. Gated on the same threshold as every other accounting
+    // of the no; nothing outside the act can extend it. He stops answering, as the page says.
     // the refusal: Dennis's pitch climbs toward a ratio no small integer
     // names (sqrt 2 over his own) and his own wander widens
+    this.gateD += ((this.ref > 0.5 ? 0 : 1) - this.gateD)*Math.min(1, dt*60);
+    // (no snap-to-end: per-sample increment is ~0.0014, a 0.998 snap undoes it every step)
     const fD = F_D*(1 + (Math.SQRT2 - 1)*this.ref), sigD = 6 + 60*this.ref;
     const K = 6 + 420*g;                               // peer pressure, from the hand
     const K2 = 700*Math.min(1, g + (this.coda >= 0 ? 1 : 0));
@@ -213,9 +219,10 @@ const dsp = {
   a: new Float64Array(NF), b: new Float64Array(NF), nth: null,
   w: new Float64Array(NF), wD: 0,
   sample() {
+    const gateD = this.gateD;
     let x = 0;
     for (let i = 0; i < NF; i++) x += Math.sin(this.th[i]);
-    return [0.16*this.xAmp*x, 0.16*Math.sin(this.thD)];
+    return [0.16*this.xAmp*x, 0.16*gateD*Math.sin(this.thD)];
   },
   pressed: false,
   log() {}
@@ -354,7 +361,7 @@ window.__probe = function () {
     coda: dsp.coda, xAmp: +dsp.xAmp.toFixed(3), answered: dsp.answeredOnce,
     spreadX: +Math.sqrt(Math.max(0,sxx/N - mx*mx)).toFixed(4),
     spreadY: +Math.sqrt(Math.max(0,syy/N - my*my)).toFixed(4),
-    ref: +dsp.ref.toFixed(2), refuse: dsp.refuse, refT: +dsp.refT.toFixed(2), decl: dsp.decl, fD: +(F_D*(1 + (Math.SQRT2 - 1)*dsp.ref)).toFixed(1),
+    ref: +dsp.ref.toFixed(2), gateD: +dsp.gateD.toFixed(3), refuse: dsp.refuse, refT: +dsp.refT.toFixed(2), decl: dsp.decl, fD: +(F_D*(1 + (Math.SQRT2 - 1)*dsp.ref)).toFixed(1),
     zx, zy, f0: +dsp.freq(0, dsp.codaT).toFixed(1) };
 };
 window.__sig = () => document.getElementById('sig').textContent;
